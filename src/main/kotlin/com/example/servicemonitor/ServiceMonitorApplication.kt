@@ -1,4 +1,4 @@
-package com.example.servicemonitor.servicemonitor
+package com.example.servicemonitor
 
 import org.springframework.boot.autoconfigure.SpringBootApplication
 import org.springframework.boot.runApplication
