@@ -1,10 +1,14 @@
 services:
   app:
-    build: .
+    image: service-monitor:${APP_VERSION}
+    build:
+      context: .
+      args:
+        APP_VERSION: ${APP_VERSION}
     container_name: service-monitor-app
 
     ports:
-      - "8081:8080"
+      - "${APP_PORT}:8080"
 
     environment:
       DB_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB}
@@ -26,7 +30,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
 
     ports:
-      - "5433:5432"
+      - "${POSTGRES_PORT}:5432"
 
     volumes:
       - postgres_data:/var/lib/postgresql/data

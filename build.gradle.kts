@@ -7,7 +7,10 @@ plugins {
 }
 
 group = "com.example.servicemonitor"
-version = "0.0.1-SNAPSHOT"
+version = providers
+    .environmentVariable("APP_VERSION")
+    .orElse("0.0.1")
+    .get()
 
 java {
     toolchain {

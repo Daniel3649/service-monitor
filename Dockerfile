@@ -12,6 +12,9 @@ RUN chmod +x gradlew
 
 COPY src ./src
 
+ARG APP_VERSION
+ENV APP_VERSION=${APP_VERSION}
+
 RUN ./gradlew bootJar --no-daemon
 
 # RUN
