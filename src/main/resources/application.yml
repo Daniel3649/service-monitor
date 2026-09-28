@@ -18,6 +18,3 @@ spring:
 
   lifecycle:
     timeout-per-shutdown-phase: 30s
-
-  liquibase:
-    enabled: false

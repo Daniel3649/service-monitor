@@ -24,7 +24,7 @@ repositories {
 
 dependencies {
     implementation(libs.bundles.spring.web)
-    implementation(libs.bundles.spring.data)
+    implementation(libs.spring.boot.starter.data.jpa)
 
     runtimeOnly(libs.postgresql)
 
