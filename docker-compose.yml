@@ -25,10 +25,29 @@ services:
       THYMELEAF_CACHE: ${THYMELEAF_CACHE}
 
     depends_on:
-      postgres:
-        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
 
     stop_grace_period: 45s
+
+  migrate:
+    image: liquibase/liquibase:4.31.1
+    command: ["update"]
+    restart: "no"
+
+    environment:
+      LIQUIBASE_COMMAND_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB}
+      LIQUIBASE_COMMAND_USERNAME: ${POSTGRES_USER}
+      LIQUIBASE_COMMAND_PASSWORD: ${POSTGRES_PASSWORD}
+      LIQUIBASE_COMMAND_CHANGELOG_FILE: db/changelog/db.changelog-master.yaml
+      LIQUIBASE_SEARCH_PATH: /liquibase/changelog
+
+    volumes:
+      - ./src/main/resources/db/changelog:/liquibase/changelog/db/changelog:ro
+
+    depends_on:
+      postgres:
+        condition: service_healthy
 
   postgres:
     image: postgres:17
