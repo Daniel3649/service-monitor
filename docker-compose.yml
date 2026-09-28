@@ -31,7 +31,11 @@ services:
     stop_grace_period: 45s
 
   migrate:
-    image: liquibase/liquibase:4.31.1
+    image: service-monitor-migrations:${APP_VERSION}
+    build:
+      context: .
+      dockerfile: Dockerfile.migrate
+
     command: ["update"]
     restart: "no"
 
@@ -41,9 +45,6 @@ services:
       LIQUIBASE_COMMAND_PASSWORD: ${POSTGRES_PASSWORD}
       LIQUIBASE_COMMAND_CHANGELOG_FILE: db/changelog/db.changelog-master.yaml
       LIQUIBASE_SEARCH_PATH: /liquibase/changelog
-
-    volumes:
-      - ./src/main/resources/db/changelog:/liquibase/changelog/db/changelog:ro
 
     depends_on:
       postgres:
