@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en"
+      xmlns:th="http://www.thymeleaf.org">
+
+<head>
+    <meta charset="UTF-8">
+    <title>Service Monitor</title>
+</head>
+
+<body>
+
+<h1>Monitored Services</h1>
+
+<table>
+    <thead>
+    <tr>
+        <th>Name</th>
+        <th>URL</th>
+        <th>Status</th>
+        <th>Last check</th>
+    </tr>
+    </thead>
+
+    <tbody>
+
+    <tr th:each="service : ${services}">
+        <td th:text="${service.name}"></td>
+
+        <td th:text="${service.url}"></td>
+
+        <td th:text="${service.status}"></td>
+
+        <td th:text="${service.lastCheckedAt}"></td>
+    </tr>
+
+    </tbody>
+</table>
+
+</body>
+</html>

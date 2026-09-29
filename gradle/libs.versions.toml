@@ -11,6 +11,7 @@ junit-platform = "1.12.2"
 spring-boot-starter-data-jpa = { module = "org.springframework.boot:spring-boot-starter-data-jpa", version.ref = "spring-boot" }
 spring-boot-starter-validation = { module = "org.springframework.boot:spring-boot-starter-validation", version.ref = "spring-boot" }
 spring-boot-starter-web = { module = "org.springframework.boot:spring-boot-starter-web", version.ref = "spring-boot" }
+spring-boot-starter-thymeleaf = { module = "org.springframework.boot:spring-boot-starter-thymeleaf", version.ref = "spring-boot" }
 
 kotlin-reflect = { module = "org.jetbrains.kotlin:kotlin-reflect", version.ref = "kotlin" }
 jackson-module-kotlin = { module = "com.fasterxml.jackson.module:jackson-module-kotlin", version.ref = "jackson" }
@@ -33,6 +34,7 @@ spring-dependency-management = { id = "io.spring.dependency-management", version
 [bundles]
 spring-web = [
     "spring-boot-starter-web",
+    "spring-boot-starter-thymeleaf",
     "spring-boot-starter-validation",
     "jackson-module-kotlin",
     "kotlin-reflect"
