@@ -15,7 +15,8 @@ COPY src ./src
 ARG APP_VERSION
 ENV APP_VERSION=${APP_VERSION}
 
-RUN ./gradlew bootJar --no-daemon
+RUN --mount=type=cache,id=service-monitor-gradle,target=/root/.gradle,sharing=locked \
+    ./gradlew bootJar --no-daemon --build-cache
 
 # RUN
 FROM eclipse-temurin:23-jre
