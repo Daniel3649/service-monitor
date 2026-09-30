@@ -1,3 +1,25 @@
+x-application: &application
+  image: service-monitor:${APP_VERSION}
+  build:
+    context: .
+    args:
+      APP_VERSION: ${APP_VERSION}
+
+  environment: &application-environment
+    DB_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB}
+    DB_USERNAME: ${POSTGRES_USER}
+    DB_PASSWORD: ${POSTGRES_PASSWORD}
+    THYMELEAF_CACHE: ${THYMELEAF_CACHE}
+    APP_MONITORING_FAILURE_THRESHOLD: ${APP_MONITORING_FAILURE_THRESHOLD}
+    APP_MONITORING_RECOVERY_THRESHOLD: ${APP_MONITORING_RECOVERY_THRESHOLD}
+    APP_SCHEDULER_POLL_INTERVAL_MS: ${APP_SCHEDULER_POLL_INTERVAL_MS:-1000}
+
+  depends_on:
+    migrate:
+      condition: service_completed_successfully
+
+  stop_grace_period: 45s
+
 services:
   nginx:
     image: nginx:stable-alpine
@@ -12,27 +34,18 @@ services:
       - app
 
   app:
-    image: service-monitor:${APP_VERSION}
-    build:
-      context: .
-      args:
-        APP_VERSION: ${APP_VERSION}
-
+    <<: *application
     environment:
-      DB_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB}
-      DB_USERNAME: ${POSTGRES_USER}
-      DB_PASSWORD: ${POSTGRES_PASSWORD}
-      THYMELEAF_CACHE: ${THYMELEAF_CACHE}
-      APP_MONITORING_FAILURE_THRESHOLD: ${APP_MONITORING_FAILURE_THRESHOLD}
-      APP_MONITORING_RECOVERY_THRESHOLD: ${APP_MONITORING_RECOVERY_THRESHOLD}
-      APP_SCHEDULER_ENABLED: ${APP_SCHEDULER_ENABLED:-false}
-      APP_SCHEDULER_POLL_INTERVAL_MS: ${APP_SCHEDULER_POLL_INTERVAL_MS:-1000}
+      <<: *application-environment
+      APP_SCHEDULER_ENABLED: "false"
+      SPRING_MAIN_WEB_APPLICATION_TYPE: servlet
 
-    depends_on:
-      migrate:
-        condition: service_completed_successfully
-
-    stop_grace_period: 45s
+  worker:
+    <<: *application
+    environment:
+      <<: *application-environment
+      APP_SCHEDULER_ENABLED: "true"
+      SPRING_MAIN_WEB_APPLICATION_TYPE: none
 
   migrate:
     image: service-monitor-migrations:${APP_VERSION}
