@@ -14,6 +14,11 @@
     <a th:href="@{/incident}">All incidents</a>
 </nav>
 
+<form th:action="@{/service/{id}/delete(id=${service.id})}" method="post"
+      onsubmit="return confirm('Delete this service and its entire check and incident history?');">
+    <button type="submit">Delete service</button>
+</form>
+
 <h2>Settings</h2>
 <dl>
     <dt>URL</dt>

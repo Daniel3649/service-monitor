@@ -88,6 +88,12 @@ class MonitoredServiceController(
         return "redirect:/service/$id"
     }
 
+    @PostMapping("/service/{id}/delete")
+    fun delete(@PathVariable id: Long): String {
+        monitoredServiceService.delete(id)
+        return "redirect:/service"
+    }
+
     private fun rejectDuplicates(bindingResult: BindingResult, fields: List<String>) {
         fields.forEach { field ->
             bindingResult.rejectValue(field, "duplicate")

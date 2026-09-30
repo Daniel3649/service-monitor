@@ -73,6 +73,12 @@ class MonitoredServiceService(
         repository.saveAndFlush(service)
     }
 
+    @Transactional
+    fun delete(id: Long) {
+        val service = findEntityById(id)
+        repository.delete(service)
+    }
+
     private fun findConflictingFieldsForCreating(form: CreateMonitoredServiceForm): List<String> = buildList {
         if (repository.existsByName(form.name)) add(CreateMonitoredServiceForm::name.name)
         if (repository.existsByUrl(form.url)) add(CreateMonitoredServiceForm::url.name)
