@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en"
+      xmlns:th="http://www.thymeleaf.org">
+
+<head>
+    <meta charset="UTF-8">
+    <title>Incidents</title>
+</head>
+
+<body>
+
+<h1>Incidents</h1>
+
+<table>
+    <thead>
+    <tr>
+        <th>Service</th>
+        <th>Started</th>
+        <th>Resolved</th>
+        <th>Status</th>
+    </tr>
+    </thead>
+
+    <tbody>
+    <tr th:each="incident : ${incidents}">
+
+        <td>
+            <a
+                    th:href="@{/services/{id}(id=${incident.serviceId})}"
+                    th:text="${incident.serviceName}">
+            </a>
+        </td>
+
+        <td th:text="${incident.startedAt}"></td>
+
+        <td th:text="${incident.resolvedAt ?: '-'}"></td>
+
+        <td th:text="${incident.isOpen ? 'OPEN' : 'RESOLVED'}"></td>
+
+    </tr>
+    </tbody>
+</table>
+
+</body>
+</html>
