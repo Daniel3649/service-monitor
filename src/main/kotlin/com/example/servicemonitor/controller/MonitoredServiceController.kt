@@ -3,6 +3,8 @@ package com.example.servicemonitor.controller
 import com.example.servicemonitor.dto.request.CreateMonitoredServiceForm
 import com.example.servicemonitor.dto.request.UpdateMonitoredServiceForm
 import com.example.servicemonitor.exception.DuplicateMonitoredServiceException
+import com.example.servicemonitor.service.CheckResultService
+import com.example.servicemonitor.service.IncidentService
 import com.example.servicemonitor.service.MonitoredServiceService
 import jakarta.validation.Valid
 import org.springframework.stereotype.Controller
@@ -15,7 +17,9 @@ import org.springframework.web.bind.annotation.PostMapping
 
 @Controller
 class MonitoredServiceController(
-    private val monitoredServiceService: MonitoredServiceService
+    private val monitoredServiceService: MonitoredServiceService,
+    private val checkResultService: CheckResultService,
+    private val incidentService: IncidentService
 ) {
     @GetMapping("/service")
     fun list(model: Model): String {
@@ -24,6 +28,14 @@ class MonitoredServiceController(
         model.addAttribute("services", services)
 
         return "service/list"
+    }
+
+    @GetMapping("/service/{id}")
+    fun details(@PathVariable id: Long, model: Model): String {
+        model.addAttribute("service", monitoredServiceService.findById(id))
+        model.addAttribute("checks", checkResultService.findLatestByServiceId(id))
+        model.addAttribute("incidents", incidentService.findByServiceId(id))
+        return "service/details"
     }
 
     @GetMapping("/service/new")
@@ -73,7 +85,7 @@ class MonitoredServiceController(
             return "service/edit"
         }
 
-        return "redirect:/service"
+        return "redirect:/service/$id"
     }
 
     private fun rejectDuplicates(bindingResult: BindingResult, fields: List<String>) {

@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <title th:text="${service.name + ' — Service Monitor'}">Service details</title>
+</head>
+<body>
+
+<h1 th:text="${service.name}">Service details</h1>
+
+<nav>
+    <a th:href="@{/service}">Back to services</a>
+    <a th:href="@{/service/{id}/edit(id=${service.id})}">Edit</a>
+    <a th:href="@{/incident}">All incidents</a>
+</nav>
+
+<h2>Settings</h2>
+<dl>
+    <dt>URL</dt>
+    <dd th:text="${service.url}"></dd>
+    <dt>Expected status code</dt>
+    <dd th:text="${service.expectedStatusCode}"></dd>
+    <dt>Check interval (seconds)</dt>
+    <dd th:text="${service.checkIntervalSeconds}"></dd>
+    <dt>Timeout (ms)</dt>
+    <dd th:text="${service.timeoutMs}"></dd>
+    <dt>Maximum response time (ms)</dt>
+    <dd th:text="${service.maxResponseTimeMs}"></dd>
+</dl>
+
+<h2>Current state</h2>
+<dl>
+    <dt>Status</dt>
+    <dd th:text="${service.status}"></dd>
+    <dt>Last check</dt>
+    <dd th:text="${service.lastCheckedAt ?: '-'}"></dd>
+    <dt>Next check</dt>
+    <dd th:text="${service.nextCheckAt}"></dd>
+    <dt>Consecutive failures</dt>
+    <dd th:text="${service.consecutiveFailures}"></dd>
+    <dt>Consecutive successes</dt>
+    <dd th:text="${service.consecutiveSuccesses}"></dd>
+    <dt>Created</dt>
+    <dd th:text="${service.createdAt}"></dd>
+    <dt>Updated</dt>
+    <dd th:text="${service.updatedAt}"></dd>
+</dl>
+
+<h2>Latest checks</h2>
+<p th:if="${#lists.isEmpty(checks)}">No checks yet.</p>
+<table th:unless="${#lists.isEmpty(checks)}">
+    <thead>
+    <tr>
+        <th>Checked</th>
+        <th>HTTP status</th>
+        <th>Response time (ms)</th>
+        <th>Result</th>
+        <th>Error</th>
+    </tr>
+    </thead>
+    <tbody>
+    <tr th:each="check : ${checks}">
+        <td th:text="${check.checkedAt}"></td>
+        <td th:text="${check.httpStatusCode ?: '-'}"></td>
+        <td th:text="${check.responseTimeMs ?: '-'}"></td>
+        <td th:text="${check.result}"></td>
+        <td th:text="${check.errorMessage ?: '-'}"></td>
+    </tr>
+    </tbody>
+</table>
+
+<h2>Incidents</h2>
+<p th:if="${#lists.isEmpty(incidents)}">No incidents yet.</p>
+<table th:unless="${#lists.isEmpty(incidents)}">
+    <thead>
+    <tr>
+        <th>Started</th>
+        <th>Resolved</th>
+        <th>Status</th>
+    </tr>
+    </thead>
+    <tbody>
+    <tr th:each="incident : ${incidents}">
+        <td th:text="${incident.startedAt}"></td>
+        <td th:text="${incident.resolvedAt ?: '-'}"></td>
+        <td th:text="${incident.isOpen ? 'OPEN' : 'RESOLVED'}"></td>
+    </tr>
+    </tbody>
+</table>
+
+</body>
+</html>

@@ -2,6 +2,7 @@ package com.example.servicemonitor.service
 
 import com.example.servicemonitor.dto.request.CreateMonitoredServiceForm
 import com.example.servicemonitor.dto.request.UpdateMonitoredServiceForm
+import com.example.servicemonitor.dto.response.ServiceDetails
 import com.example.servicemonitor.dto.response.ServiceListItem
 import com.example.servicemonitor.entity.MonitoredServiceEntity
 import com.example.servicemonitor.exception.DuplicateMonitoredServiceException
@@ -27,6 +28,11 @@ class MonitoredServiceService(
             .map { service ->
                 objectMapper.convertValue(service, ServiceListItem::class.java)
             }
+    }
+
+    @Transactional(readOnly = true)
+    fun findById(id: Long): ServiceDetails {
+        return objectMapper.convertValue(findEntityById(id), ServiceDetails::class.java)
     }
 
     @Transactional

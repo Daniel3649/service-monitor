@@ -13,6 +13,13 @@ class IncidentService(
 ) {
 
     @Transactional(readOnly = true)
+
+    fun findByServiceId(serviceId: Long): List<IncidentListItem> {
+        return incidentRepository.findAllByServiceIdOrderByStartedAtDesc(serviceId)
+            .map { objectMapper.convertValue(it, IncidentListItem::class.java) }
+    }
+
+    @Transactional(readOnly = true)
     fun findAllSortedByStartedAt() : List<IncidentListItem> {
         return incidentRepository
             .findAllWithServiceOrderByStartedAtDesc()

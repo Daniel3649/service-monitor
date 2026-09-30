@@ -4,6 +4,8 @@ import com.example.servicemonitor.dto.request.UpdateMonitoredServiceForm
 import com.example.servicemonitor.entity.MonitoredServiceEntity
 import com.example.servicemonitor.entity.ServiceStatus
 import com.example.servicemonitor.repository.MonitoredServiceRepository
+import com.example.servicemonitor.service.CheckResultService
+import com.example.servicemonitor.service.IncidentService
 import com.example.servicemonitor.service.MonitoredServiceService
 import jakarta.validation.ConstraintViolationException
 import org.hamcrest.Matchers.containsString
@@ -46,6 +48,12 @@ class MonitoredServiceEditingTests {
     @MockitoBean
     private lateinit var repository: MonitoredServiceRepository
 
+    @MockitoBean
+    private lateinit var checkResultService: CheckResultService
+
+    @MockitoBean
+    private lateinit var incidentService: IncidentService
+
     @Autowired
     private lateinit var mockMvc: MockMvc
 
@@ -85,7 +93,7 @@ class MonitoredServiceEditingTests {
             .param("consecutiveFailures", "0")
             .param("nextCheckAt", "2099-01-01T00:00:00Z"))
             .andExpect(status().is3xxRedirection)
-            .andExpect(redirectedUrl("/service"))
+            .andExpect(redirectedUrl("/service/7"))
 
         val captor = ArgumentCaptor.forClass(MonitoredServiceEntity::class.java)
         verify(repository).saveAndFlush(captor.capture())
@@ -113,7 +121,7 @@ class MonitoredServiceEditingTests {
         `when`(repository.findById(7)).thenReturn(Optional.of(existing))
         mockMvc.perform(post("/service/7").param("name", "API").param("url", "https://example.com"))
             .andExpect(status().is3xxRedirection)
-            .andExpect(redirectedUrl("/service"))
+            .andExpect(redirectedUrl("/service/7"))
         verify(repository).existsByNameAndIdNot("API", 7)
         verify(repository).existsByUrlAndIdNot("https://example.com", 7)
         verify(repository, never()).existsByName("API")

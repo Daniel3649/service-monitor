@@ -4,6 +4,8 @@ import com.example.servicemonitor.dto.request.CreateMonitoredServiceForm
 import com.example.servicemonitor.entity.MonitoredServiceEntity
 import com.example.servicemonitor.entity.ServiceStatus
 import com.example.servicemonitor.repository.MonitoredServiceRepository
+import com.example.servicemonitor.service.CheckResultService
+import com.example.servicemonitor.service.IncidentService
 import com.example.servicemonitor.service.MonitoredServiceService
 import jakarta.validation.ConstraintViolationException
 import org.hamcrest.Matchers.containsString
@@ -45,6 +47,12 @@ import kotlin.test.assertTrue
 class MonitoredServiceCreationTests {
     @MockitoBean
     private lateinit var repository: MonitoredServiceRepository
+
+    @MockitoBean
+    private lateinit var checkResultService: CheckResultService
+
+    @MockitoBean
+    private lateinit var incidentService: IncidentService
 
     @Autowired
     private lateinit var mockMvc: MockMvc

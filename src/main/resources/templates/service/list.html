@@ -27,7 +27,7 @@
     <tbody>
 
     <tr th:each="service : ${services}">
-        <td th:text="${service.name}"></td>
+        <td><a th:href="@{/service/{id}(id=${service.id})}" th:text="${service.name}"></a></td>
 
         <td th:text="${service.url}"></td>
 

@@ -43,7 +43,7 @@
     <p>Maximum response time must be less than timeout.</p>
 
     <button type="submit">Save</button>
-    <a th:href="@{/service}">Cancel</a>
+    <a th:href="@{/service/{id}(id=${serviceId})}">Cancel</a>
 </form>
 
 </body>
