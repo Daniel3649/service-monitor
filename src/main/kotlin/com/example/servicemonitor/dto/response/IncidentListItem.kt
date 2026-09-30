@@ -1,4 +1,4 @@
-package com.example.servicemonitor.dto
+package com.example.servicemonitor.dto.response
 
 import java.time.Instant
 

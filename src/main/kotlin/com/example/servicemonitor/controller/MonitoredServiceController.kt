@@ -11,7 +11,7 @@ class MonitoredServiceController(
 ) {
     @GetMapping("/service")
     fun list(model: Model): String {
-        val services = monitoredServiceService.findAll()
+        val services = monitoredServiceService.findAllByOrderByNameAsc()
 
         model.addAttribute("services", services)
 

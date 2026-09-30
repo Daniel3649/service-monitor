@@ -1,6 +1,6 @@
 package com.example.servicemonitor.service
 
-import com.example.servicemonitor.dto.IncidentListItem
+import com.example.servicemonitor.dto.response.IncidentListItem
 import com.example.servicemonitor.repository.IncidentRepository
 
 import org.springframework.stereotype.Service
