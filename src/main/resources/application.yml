@@ -20,6 +20,9 @@ spring:
     timeout-per-shutdown-phase: 30s
 
 app:
+  scheduler:
+    enabled: ${APP_SCHEDULER_ENABLED:false}
+    poll-interval-ms: ${APP_SCHEDULER_POLL_INTERVAL_MS:1000}
   monitoring:
     failure-threshold: ${APP_MONITORING_FAILURE_THRESHOLD}
     recovery-threshold: ${APP_MONITORING_RECOVERY_THRESHOLD}
