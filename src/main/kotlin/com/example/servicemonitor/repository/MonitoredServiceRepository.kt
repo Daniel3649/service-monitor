@@ -9,4 +9,8 @@ interface MonitoredServiceRepository : JpaRepository<MonitoredServiceEntity, Lon
     fun existsByName(name: String): Boolean
 
     fun existsByUrl(url: String): Boolean
+
+    fun existsByNameAndIdNot(name: String, id: Long): Boolean
+
+    fun existsByUrlAndIdNot(url: String, id: Long): Boolean
 }

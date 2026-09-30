@@ -20,6 +20,7 @@
         <th>URL</th>
         <th>Status</th>
         <th>Last check</th>
+        <th>Actions</th>
     </tr>
     </thead>
 
@@ -33,6 +34,8 @@
         <td th:text="${service.status}"></td>
 
         <td th:text="${service.lastCheckedAt}"></td>
+
+        <td><a th:href="@{/service/{id}/edit(id=${service.id})}">Edit</a></td>
     </tr>
 
     </tbody>

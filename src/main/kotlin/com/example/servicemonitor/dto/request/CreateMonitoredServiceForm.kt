@@ -1,5 +1,6 @@
 package com.example.servicemonitor.dto.request
 
+import com.example.servicemonitor.util.MonitoredServiceValidation
 import com.fasterxml.jackson.annotation.JsonIgnore
 import jakarta.validation.constraints.AssertTrue
 import jakarta.validation.constraints.Max
@@ -7,7 +8,6 @@ import jakarta.validation.constraints.Min
 import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.Positive
 import jakarta.validation.constraints.Size
-import java.net.URI
 
 data class CreateMonitoredServiceForm(
     @field:NotBlank(message = "{service.name.required}")
@@ -34,16 +34,10 @@ data class CreateMonitoredServiceForm(
     @get:JsonIgnore
     @get:AssertTrue(message = "{service.url.http}")
     val isHttpUrlValid: Boolean
-        get() = url.isBlank() || runCatching {
-            val uri = URI(url.trim())
-            (uri.scheme.equals("http", ignoreCase = true) ||
-                uri.scheme.equals("https", ignoreCase = true)) &&
-                !uri.host.isNullOrBlank() &&
-                (uri.port == -1 || uri.port in 1..65535)
-        }.getOrDefault(false)
+        get() = MonitoredServiceValidation.isHttpUrlValid(url)
 
     @get:JsonIgnore
     @get:AssertTrue(message = "{service.maxResponseTimeMs.lessThanTimeout}")
     val isResponseTimeWithinTimeout: Boolean
-        get() = timeoutMs <= 0 || maxResponseTimeMs <= 0 || maxResponseTimeMs < timeoutMs
+        get() = MonitoredServiceValidation.isResponseTimeWithinTimeout(maxResponseTimeMs, timeoutMs)
 }
