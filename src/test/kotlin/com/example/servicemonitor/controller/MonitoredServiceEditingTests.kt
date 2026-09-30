@@ -80,7 +80,7 @@ class MonitoredServiceEditingTests {
     fun `update changes settings on existing entity and preserves monitoring data`() {
         val existing = existingService()
         val previousUpdatedAt = existing.updatedAt
-        `when`(repository.findById(7)).thenReturn(Optional.of(existing))
+        `when`(repository.findByIdForUpdate(7)).thenReturn(existing)
         mockMvc.perform(post("/service/7")
             .param("name", "  API v2  ")
             .param("url", "  https://example.org/health  ")
@@ -118,7 +118,7 @@ class MonitoredServiceEditingTests {
     @Test
     fun `unchanged name and URL are allowed by excluding current ID`() {
         val existing = existingService()
-        `when`(repository.findById(7)).thenReturn(Optional.of(existing))
+        `when`(repository.findByIdForUpdate(7)).thenReturn(existing)
         mockMvc.perform(post("/service/7").param("name", "API").param("url", "https://example.com"))
             .andExpect(status().is3xxRedirection)
             .andExpect(redirectedUrl("/service/7"))
@@ -132,7 +132,7 @@ class MonitoredServiceEditingTests {
     @Test
     fun `duplicates return edit form without changing entity`() {
         val existing = existingService()
-        `when`(repository.findById(7)).thenReturn(Optional.of(existing))
+        `when`(repository.findByIdForUpdate(7)).thenReturn(existing)
         `when`(repository.existsByNameAndIdNot("Other", 7)).thenReturn(true)
         `when`(repository.existsByUrlAndIdNot("https://other.example", 7)).thenReturn(true)
         mockMvc.perform(post("/service/7")
@@ -186,7 +186,7 @@ class MonitoredServiceEditingTests {
 
     @Test
     fun `update returns 404 for missing service`() {
-        `when`(repository.findById(7)).thenReturn(Optional.empty())
+        `when`(repository.findByIdForUpdate(7)).thenReturn(null)
         mockMvc.perform(post("/service/7").param("name", "API").param("url", "https://example.com"))
             .andExpect(status().isNotFound)
         verify(repository, never()).saveAndFlush(any(MonitoredServiceEntity::class.java))
@@ -195,7 +195,7 @@ class MonitoredServiceEditingTests {
     @ParameterizedTest
     @CsvSource("monitored_services_name_key,name", "monitored_services_url_key,url")
     fun `concurrent duplicate is shown as a field error`(constraintName: String, field: String) {
-        `when`(repository.findById(7)).thenReturn(Optional.of(existingService()))
+        `when`(repository.findByIdForUpdate(7)).thenReturn(existingService())
         val cause = DatabaseConstraintViolationException(
             "Duplicate service", SQLException("Unique constraint violation", "23505"), constraintName
         )

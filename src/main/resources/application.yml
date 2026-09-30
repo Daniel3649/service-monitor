@@ -18,3 +18,8 @@ spring:
 
   lifecycle:
     timeout-per-shutdown-phase: 30s
+
+app:
+  monitoring:
+    failure-threshold: ${APP_MONITORING_FAILURE_THRESHOLD}
+    recovery-threshold: ${APP_MONITORING_RECOVERY_THRESHOLD}

@@ -10,6 +10,8 @@ import org.springframework.stereotype.Repository
 interface IncidentRepository :
     JpaRepository<IncidentEntity, Long> {
 
+    fun findByServiceIdAndResolvedAtIsNull(serviceId: Long): IncidentEntity?
+
     @Query(
         """
         SELECT i

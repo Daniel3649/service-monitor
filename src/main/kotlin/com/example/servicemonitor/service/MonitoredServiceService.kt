@@ -58,7 +58,7 @@ class MonitoredServiceService(
 
     @Transactional
     fun update(id: Long, @Valid form: UpdateMonitoredServiceForm) {
-        val service = findEntityById(id)
+        val service = repository.findByIdForUpdate(id) ?: throw MonitoredServiceNotFoundException(id)
         val normalizedForm = form.copy(
             name = form.name.trim(),
             url = form.url.trim()
