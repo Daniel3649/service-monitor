@@ -1,45 +1,53 @@
 <!DOCTYPE html>
 <html lang="en"
-      xmlns:th="http://www.thymeleaf.org">
+    xmlns:th="http://www.thymeleaf.org">
 
-<head>
-    <meta charset="UTF-8">
-    <title>Incidents</title>
-</head>
+    <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <link rel="stylesheet" th:href="@{/css/app.css}">
+        <title>Incidents</title>
+    </head>
 
-<body>
+    <body>
+        <header th:replace="~{fragments/header :: header('incidents')}"></header>
+        <main>
 
-<h1>Incidents</h1>
+            <div class="page-heading"><h1>Incidents</h1></div>
 
-<table>
-    <thead>
-    <tr>
-        <th>Service</th>
-        <th>Started</th>
-        <th>Resolved</th>
-        <th>Status</th>
-    </tr>
-    </thead>
+            <p class="empty-state" th:if="${#lists.isEmpty(incidents)}">No incidents yet.</p>
+            <div class="table-wrap" th:unless="${#lists.isEmpty(incidents)}">
+                <table aria-label="Incidents">
+                    <thead>
+                        <tr>
+                            <th scope="col">Service</th>
+                            <th scope="col">Started</th>
+                            <th scope="col">Resolved</th>
+                            <th scope="col">Status</th>
+                        </tr>
+                    </thead>
 
-    <tbody>
-    <tr th:each="incident : ${incidents}">
+                    <tbody>
+                        <tr th:each="incident : ${incidents}">
 
-        <td>
-            <a
-                    th:href="@{/service/{id}(id=${incident.serviceId})}"
-                    th:text="${incident.serviceName}">
-            </a>
-        </td>
+                            <td class="service-name">
+                                <a
+                                    th:href="@{/service/{id}(id=${incident.serviceId})}"
+                                    th:text="${incident.serviceName}">
+                                </a>
+                            </td>
 
-        <td th:text="${incident.startedAt}"></td>
+                            <td class="timestamp" th:text="${incident.startedAt}"></td>
 
-        <td th:text="${incident.resolvedAt ?: '-'}"></td>
+                            <td class="timestamp" th:text="${incident.resolvedAt ?: '-'}"></td>
 
-        <td th:text="${incident.isOpen ? 'OPEN' : 'RESOLVED'}"></td>
+                            <td><span class="status" th:classappend="${incident.isOpen ? 'status--open' : 'status--resolved'}" th:text="${incident.isOpen ? 'OPEN' : 'RESOLVED'}"></span></td>
 
-    </tr>
-    </tbody>
-</table>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
 
-</body>
+        </main>
+    </body>
 </html>

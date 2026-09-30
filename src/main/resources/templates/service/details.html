@@ -1,97 +1,139 @@
 <!DOCTYPE html>
 <html lang="en" xmlns:th="http://www.thymeleaf.org">
-<head>
-    <meta charset="UTF-8">
-    <title th:text="${service.name + ' — Service Monitor'}">Service details</title>
-</head>
-<body>
+    <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <link rel="stylesheet" th:href="@{/css/app.css}">
+        <title th:text="${service.name + ' — Service Monitor'}">Service details</title>
+    </head>
+    <body>
+        <header th:replace="~{fragments/header :: header('services')}"></header>
+        <main>
 
-<h1 th:text="${service.name}">Service details</h1>
+            <a class="back-link" th:href="@{/service}">← Back to services</a>
+            <div class="page-heading">
+                <h1 th:text="${service.name}">Service details</h1>
+                <div class="actions">
+                    <a class="button" th:href="@{/service/{id}/edit(id=${service.id})}">Edit</a>
+                    <form th:action="@{/service/{id}/delete(id=${service.id})}" method="post"
+                        onsubmit="return confirm('Delete this service and its entire check and incident history?');">
+                        <button class="button button-danger" type="submit">Delete service</button>
+                    </form>
+                </div>
+            </div>
 
-<nav>
-    <a th:href="@{/service}">Back to services</a>
-    <a th:href="@{/service/{id}/edit(id=${service.id})}">Edit</a>
-    <a th:href="@{/incident}">All incidents</a>
-</nav>
+            <div class="details-grid">
+                <section class="details-section">
+                    <h2>Settings</h2>
+                    <dl>
+                        <div class="detail-row">
+                            <dt>URL</dt>
+                            <dd th:text="${service.url}"></dd>
+                        </div>
+                        <div class="detail-row">
+                            <dt>Expected status code</dt>
+                            <dd th:text="${service.expectedStatusCode}"></dd>
+                        </div>
+                        <div class="detail-row">
+                            <dt>Check interval (seconds)</dt>
+                            <dd th:text="${service.checkIntervalSeconds}"></dd>
+                        </div>
+                        <div class="detail-row">
+                            <dt>Timeout (ms)</dt>
+                            <dd th:text="${service.timeoutMs}"></dd>
+                        </div>
+                        <div class="detail-row">
+                            <dt>Maximum response time (ms)</dt>
+                            <dd th:text="${service.maxResponseTimeMs}"></dd>
+                        </div>
+                    </dl>
+                </section>
 
-<form th:action="@{/service/{id}/delete(id=${service.id})}" method="post"
-      onsubmit="return confirm('Delete this service and its entire check and incident history?');">
-    <button type="submit">Delete service</button>
-</form>
+                <section class="details-section">
+                    <h2>Current state</h2>
+                    <dl>
+                        <div class="detail-row detail-status" th:classappend="${'status--' + #strings.toLowerCase(service.status)}">
+                            <dt>Status</dt>
+                            <dd th:text="${service.status}"></dd>
+                        </div>
+                        <div class="detail-row">
+                            <dt>Last check</dt>
+                            <dd th:text="${service.lastCheckedAt ?: '-'}"></dd>
+                        </div>
+                        <div class="detail-row">
+                            <dt>Next check</dt>
+                            <dd th:text="${service.nextCheckAt}"></dd>
+                        </div>
+                        <div class="detail-row">
+                            <dt>Consecutive failures</dt>
+                            <dd th:text="${service.consecutiveFailures}"></dd>
+                        </div>
+                        <div class="detail-row">
+                            <dt>Consecutive successes</dt>
+                            <dd th:text="${service.consecutiveSuccesses}"></dd>
+                        </div>
+                        <div class="detail-row">
+                            <dt>Created</dt>
+                            <dd th:text="${service.createdAt}"></dd>
+                        </div>
+                        <div class="detail-row">
+                            <dt>Updated</dt>
+                            <dd th:text="${service.updatedAt}"></dd>
+                        </div>
+                    </dl>
+                </section>
+            </div>
 
-<h2>Settings</h2>
-<dl>
-    <dt>URL</dt>
-    <dd th:text="${service.url}"></dd>
-    <dt>Expected status code</dt>
-    <dd th:text="${service.expectedStatusCode}"></dd>
-    <dt>Check interval (seconds)</dt>
-    <dd th:text="${service.checkIntervalSeconds}"></dd>
-    <dt>Timeout (ms)</dt>
-    <dd th:text="${service.timeoutMs}"></dd>
-    <dt>Maximum response time (ms)</dt>
-    <dd th:text="${service.maxResponseTimeMs}"></dd>
-</dl>
+            <section class="history-section">
+                <h2>Latest checks</h2>
+                <p class="empty-state" th:if="${#lists.isEmpty(checks)}">No checks yet.</p>
+                <div class="table-wrap" th:unless="${#lists.isEmpty(checks)}">
+                    <table aria-label="Latest checks">
+                        <thead>
+                            <tr>
+                                <th scope="col">Checked</th>
+                                <th scope="col">HTTP status</th>
+                                <th scope="col">Response time (ms)</th>
+                                <th scope="col">Result</th>
+                                <th scope="col">Error</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr th:each="check : ${checks}">
+                                <td class="timestamp" th:text="${check.checkedAt}"></td>
+                                <td th:text="${check.httpStatusCode ?: '-'}"></td>
+                                <td th:text="${check.responseTimeMs ?: '-'}"></td>
+                                <td><span class="status" th:classappend="${'status--' + #strings.toLowerCase(check.result)}" th:text="${check.result}"></span></td>
+                                <td class="error-message" th:text="${check.errorMessage ?: '-'}"></td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </section>
 
-<h2>Current state</h2>
-<dl>
-    <dt>Status</dt>
-    <dd th:text="${service.status}"></dd>
-    <dt>Last check</dt>
-    <dd th:text="${service.lastCheckedAt ?: '-'}"></dd>
-    <dt>Next check</dt>
-    <dd th:text="${service.nextCheckAt}"></dd>
-    <dt>Consecutive failures</dt>
-    <dd th:text="${service.consecutiveFailures}"></dd>
-    <dt>Consecutive successes</dt>
-    <dd th:text="${service.consecutiveSuccesses}"></dd>
-    <dt>Created</dt>
-    <dd th:text="${service.createdAt}"></dd>
-    <dt>Updated</dt>
-    <dd th:text="${service.updatedAt}"></dd>
-</dl>
+            <section class="history-section">
+                <h2>Incidents</h2>
+                <p class="empty-state" th:if="${#lists.isEmpty(incidents)}">No incidents yet.</p>
+                <div class="table-wrap" th:unless="${#lists.isEmpty(incidents)}">
+                    <table aria-label="Service incidents">
+                        <thead>
+                            <tr>
+                                <th scope="col">Started</th>
+                                <th scope="col">Resolved</th>
+                                <th scope="col">Status</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr th:each="incident : ${incidents}">
+                                <td class="timestamp" th:text="${incident.startedAt}"></td>
+                                <td class="timestamp" th:text="${incident.resolvedAt ?: '-'}"></td>
+                                <td><span class="status" th:classappend="${incident.isOpen ? 'status--open' : 'status--resolved'}" th:text="${incident.isOpen ? 'OPEN' : 'RESOLVED'}"></span></td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </section>
 
-<h2>Latest checks</h2>
-<p th:if="${#lists.isEmpty(checks)}">No checks yet.</p>
-<table th:unless="${#lists.isEmpty(checks)}">
-    <thead>
-    <tr>
-        <th>Checked</th>
-        <th>HTTP status</th>
-        <th>Response time (ms)</th>
-        <th>Result</th>
-        <th>Error</th>
-    </tr>
-    </thead>
-    <tbody>
-    <tr th:each="check : ${checks}">
-        <td th:text="${check.checkedAt}"></td>
-        <td th:text="${check.httpStatusCode ?: '-'}"></td>
-        <td th:text="${check.responseTimeMs ?: '-'}"></td>
-        <td th:text="${check.result}"></td>
-        <td th:text="${check.errorMessage ?: '-'}"></td>
-    </tr>
-    </tbody>
-</table>
-
-<h2>Incidents</h2>
-<p th:if="${#lists.isEmpty(incidents)}">No incidents yet.</p>
-<table th:unless="${#lists.isEmpty(incidents)}">
-    <thead>
-    <tr>
-        <th>Started</th>
-        <th>Resolved</th>
-        <th>Status</th>
-    </tr>
-    </thead>
-    <tbody>
-    <tr th:each="incident : ${incidents}">
-        <td th:text="${incident.startedAt}"></td>
-        <td th:text="${incident.resolvedAt ?: '-'}"></td>
-        <td th:text="${incident.isOpen ? 'OPEN' : 'RESOLVED'}"></td>
-    </tr>
-    </tbody>
-</table>
-
-</body>
+        </main>
+    </body>
 </html>

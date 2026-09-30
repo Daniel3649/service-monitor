@@ -32,6 +32,7 @@ services:
 
     depends_on:
       - app
+      - worker
 
   app:
     <<: *application
