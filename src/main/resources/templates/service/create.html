@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <title>Add service</title>
+</head>
+<body>
+
+<h1>Add service</h1>
+
+<form th:action="@{/service}" th:object="${form}" method="post">
+    <div th:if="${#fields.hasAnyErrors()}" role="alert">
+        <p>Please correct the following errors:</p>
+        <ul>
+            <li th:each="error : ${#fields.allErrors()}" th:text="${error}"></li>
+        </ul>
+    </div>
+
+    <p>
+        <label for="name">Name</label>
+        <input id="name" type="text" th:field="*{name}" maxlength="100" required>
+    </p>
+    <p>
+        <label for="url">URL</label>
+        <input id="url" type="url" th:field="*{url}" maxlength="2048" placeholder="https://example.com/health" required>
+    </p>
+    <p>
+        <label for="expectedStatusCode">Expected status code</label>
+        <input id="expectedStatusCode" type="number" th:field="*{expectedStatusCode}" min="100" max="599" required>
+    </p>
+    <p>
+        <label for="checkIntervalSeconds">Check interval (seconds)</label>
+        <input id="checkIntervalSeconds" type="number" th:field="*{checkIntervalSeconds}" min="5" required>
+    </p>
+    <p>
+        <label for="timeoutMs">Timeout (ms)</label>
+        <input id="timeoutMs" type="number" th:field="*{timeoutMs}" min="1" required>
+    </p>
+    <p>
+        <label for="maxResponseTimeMs">Maximum response time (ms)</label>
+        <input id="maxResponseTimeMs" type="number" th:field="*{maxResponseTimeMs}" min="1" required>
+    </p>
+    <p>Maximum response time must be less than timeout.</p>
+
+    <button type="submit">Create</button>
+    <a th:href="@{/service}">Cancel</a>
+</form>
+
+</body>
+</html>

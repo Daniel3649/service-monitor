@@ -5,4 +5,8 @@ import org.springframework.data.jpa.repository.JpaRepository
 
 interface MonitoredServiceRepository : JpaRepository<MonitoredServiceEntity, Long> {
     fun findAllByOrderByNameAsc(): List<MonitoredServiceEntity>
+
+    fun existsByName(name: String): Boolean
+
+    fun existsByUrl(url: String): Boolean
 }
