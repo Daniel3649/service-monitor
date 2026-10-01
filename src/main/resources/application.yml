@@ -41,5 +41,3 @@ app:
     failure-threshold: ${APP_MONITORING_FAILURE_THRESHOLD}
     recovery-threshold: ${APP_MONITORING_RECOVERY_THRESHOLD}
     claim-grace-ms: ${APP_MONITORING_CLAIM_GRACE_MS:5000}
-  worker:
-    health-timeout-ms: ${APP_WORKER_HEALTH_TIMEOUT_MS:60000}

@@ -12,7 +12,6 @@ import org.hamcrest.Matchers.containsString
 import org.hibernate.exception.ConstraintViolationException as DatabaseConstraintViolationException
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
-import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.MethodSource
 import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.ArgumentCaptor
@@ -193,8 +192,8 @@ class MonitoredServiceEditingTests {
     }
 
     @ParameterizedTest
-    @CsvSource("monitored_services_name_key,name", "monitored_services_url_key,url")
-    fun `concurrent duplicate is shown as a field error`(constraintName: String, field: String) {
+    @ValueSource(strings = ["monitored_services_name_key", "monitored_services_url_key"])
+    fun `concurrent duplicate displays error page`(constraintName: String) {
         `when`(repository.findByIdForUpdate(7)).thenReturn(existingService())
         val cause = DatabaseConstraintViolationException(
             "Duplicate service", SQLException("Unique constraint violation", "23505"), constraintName
@@ -202,9 +201,9 @@ class MonitoredServiceEditingTests {
         `when`(repository.saveAndFlush(any(MonitoredServiceEntity::class.java)))
             .thenThrow(DataIntegrityViolationException("Duplicate service", cause))
         mockMvc.perform(post("/service/7").param("name", "API").param("url", "https://example.com"))
-            .andExpect(status().isOk)
-            .andExpect(view().name("service/edit"))
-            .andExpect(model().attributeHasFieldErrors("form", field))
+            .andExpect(status().isInternalServerError)
+            .andExpect(view().name("error"))
+            .andExpect(content().string(containsString("Please try again later.")))
         verify(repository).existsByNameAndIdNot("API", 7)
         verify(repository).existsByUrlAndIdNot("https://example.com", 7)
     }

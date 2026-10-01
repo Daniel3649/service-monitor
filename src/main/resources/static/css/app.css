@@ -134,6 +134,10 @@ dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .form-errors p { margin-bottom: 6px; font-weight: 550; }
 .form-errors ul { margin: 0; padding-left: 20px; }
 
+.problem-page { padding: 32px; background: #fff; border: 1px solid var(--line); border-radius: 6px; }
+.problem-status { color: var(--muted); font-variant-numeric: tabular-nums; }
+.problem-description { margin: 18px 0 24px; color: var(--muted); }
+
 @media (max-width: 760px) {
     .header-inner { padding: 0 20px; gap: 28px; }
     .site-nav { gap: 20px; }
@@ -142,6 +146,7 @@ dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
     .page-heading { flex-wrap: wrap; align-items: flex-start; }
     .details-grid { grid-template-columns: 1fr; gap: 24px; }
     .service-form { padding: 22px; }
+    .problem-page { padding: 22px; }
     .form-fields { grid-template-columns: 1fr; }
     th, td { padding: 12px 14px; }
 }

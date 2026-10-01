@@ -6,13 +6,11 @@ import com.example.servicemonitor.entity.CheckResultEntity
 import com.example.servicemonitor.entity.CheckResultStatus
 import com.example.servicemonitor.entity.MonitoredServiceEntity
 import com.example.servicemonitor.entity.ServiceStatus
-import com.example.servicemonitor.health.MonitoringProgressEvent
 import com.example.servicemonitor.repository.CheckResultRepository
 import com.example.servicemonitor.repository.MonitoredServiceRepository
 import com.fasterxml.jackson.databind.ObjectMapper
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
-import org.springframework.context.ApplicationEventPublisher
 import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.annotation.Propagation
 import org.springframework.transaction.annotation.Transactional
@@ -29,7 +27,6 @@ class MonitoringService(
     private val objectMapper: ObjectMapper,
     private val properties: MonitoringProperties,
     private val clock: Clock,
-    private val eventPublisher: ApplicationEventPublisher,
     transactionManager: PlatformTransactionManager
 ) {
     private val transactionTemplate = TransactionTemplate(transactionManager)
@@ -45,16 +42,11 @@ class MonitoringService(
                     dueBefore, UUID.randomUUID(), properties.claimGraceMs,
                     checkedIds, checkedIds.isNotEmpty()
                 )
-            } ?: run {
-                eventPublisher.publishEvent(MonitoringProgressEvent())
-                return
-            }
+            } ?: return
             checkedIds.add(requireNotNull(service.id))
             try {
-                eventPublisher.publishEvent(MonitoringProgressEvent(service.timeoutMs.toLong() + properties.claimGraceMs))
                 val result = httpCheckService.check(service)
                 saveResult(service, result)
-                eventPublisher.publishEvent(MonitoringProgressEvent())
             } catch (exception: InterruptedException) {
                 Thread.currentThread().interrupt()
                 return

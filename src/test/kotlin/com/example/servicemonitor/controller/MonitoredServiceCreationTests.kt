@@ -12,7 +12,6 @@ import org.hamcrest.Matchers.containsString
 import org.hibernate.exception.ConstraintViolationException as DatabaseConstraintViolationException
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
-import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.MethodSource
 import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.ArgumentCaptor
@@ -172,20 +171,18 @@ class MonitoredServiceCreationTests {
     }
 
     @ParameterizedTest
-    @CsvSource("monitored_services_name_key,name", "monitored_services_url_key,url")
-    fun `duplicate created by concurrent request redisplays form`(constraintName: String, field: String) {
+    @ValueSource(strings = ["monitored_services_name_key", "monitored_services_url_key"])
+    fun `duplicate created by concurrent request displays error page`(constraintName: String) {
         val cause = DatabaseConstraintViolationException(
             "Duplicate service", SQLException("Unique constraint violation", "23505"), constraintName
         )
         `when`(repository.saveAndFlush(any(MonitoredServiceEntity::class.java)))
             .thenThrow(DataIntegrityViolationException("Duplicate service", cause))
         mockMvc.perform(post("/service").param("name", "API").param("url", "https://example.com"))
-            .andExpect(status().isOk)
-            .andExpect(model().attributeHasFieldErrors("form", field))
-            .andExpect(content().string(containsString(
-                if (field == "name") "A service with this name already exists."
-                else "A service with this URL already exists."
-            )))
+            .andExpect(status().isInternalServerError)
+            .andExpect(view().name("error"))
+            .andExpect(content().string(containsString("Something went wrong")))
+            .andExpect(content().string(containsString("Please try again later.")))
         verify(repository).existsByName("API")
         verify(repository).existsByUrl("https://example.com")
     }

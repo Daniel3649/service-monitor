@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+    <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <link rel="stylesheet" th:href="@{/css/app.css}">
+        <title th:text="#{error.generic.title}">Something went wrong</title>
+    </head>
+    <body>
+        <header th:replace="~{fragments/header :: header(null)}"></header>
+        <main class="form-page">
+            <section class="problem-page">
+                <p class="problem-status" th:text="${status ?: 500}">500</p>
+                <h1 th:text="#{error.generic.title}">Something went wrong</h1>
+                <p class="problem-description" th:text="#{error.generic.message}">
+                    We could not complete your request. Please try again later.
+                </p>
+                <a class="button button-primary" th:href="@{/service}" th:text="#{error.back}">Back to services</a>
+            </section>
+        </main>
+    </body>
+</html>
