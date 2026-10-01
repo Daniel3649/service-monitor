@@ -10,5 +10,7 @@ data class MonitoringProperties(
     @field:Min(1)
     val failureThreshold: Int,
     @field:Min(1)
-    val recoveryThreshold: Int
+    val recoveryThreshold: Int,
+    @field:Min(1)
+    val claimGraceMs: Long = 5000
 )

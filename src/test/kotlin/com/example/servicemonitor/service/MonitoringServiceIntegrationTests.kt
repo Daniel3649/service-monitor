@@ -11,6 +11,7 @@ import com.example.servicemonitor.repository.IncidentRepository
 import com.example.servicemonitor.repository.MonitoredServiceRepository
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.Timeout
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable
 import org.mockito.Mockito.`when`
 import org.mockito.Mockito.any
@@ -20,14 +21,23 @@ import org.mockito.Mockito.verify
 import org.mockito.Mockito.verifyNoInteractions
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.test.context.bean.override.mockito.MockitoBean
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean
 import org.springframework.transaction.support.TransactionSynchronizationManager
+import org.springframework.transaction.PlatformTransactionManager
+import org.springframework.transaction.support.TransactionTemplate
 import java.time.Clock
 import java.time.Instant
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -41,15 +51,20 @@ import kotlin.test.assertTrue
         "spring.datasource.password=monitoring_test",
         "spring.thymeleaf.cache=false",
         "app.monitoring.failure-threshold=3",
-        "app.monitoring.recovery-threshold=2"
+        "app.monitoring.recovery-threshold=2",
+        "app.monitoring.claim-grace-ms=5000",
+        "app.scheduler.enabled=false"
     ]
 )
+@Timeout(15)
 class MonitoringServiceIntegrationTests {
     @Autowired private lateinit var monitoringService: MonitoringService
     @Autowired private lateinit var serviceRepository: MonitoredServiceRepository
     @Autowired private lateinit var checkRepository: CheckResultRepository
     @Autowired private lateinit var incidentRepository: IncidentRepository
     @Autowired private lateinit var monitoredServiceService: MonitoredServiceService
+    @Autowired private lateinit var jdbcTemplate: JdbcTemplate
+    @Autowired private lateinit var transactionManager: PlatformTransactionManager
     @MockitoBean private lateinit var httpCheckService: HttpCheckService
     @MockitoBean private lateinit var clock: Clock
     @MockitoSpyBean private lateinit var incidentService: IncidentService
@@ -84,6 +99,8 @@ class MonitoringServiceIntegrationTests {
         assertEquals(now, updated.lastCheckedAt)
         assertEquals(now.plusSeconds(30), updated.nextCheckAt)
         assertEquals(now, updated.updatedAt)
+        assertNull(updated.claimToken)
+        assertNull(updated.claimedUntil)
         assertNull(reload(future).lastCheckedAt)
     }
 
@@ -216,6 +233,8 @@ class MonitoringServiceIntegrationTests {
         assertEquals("https://changed.example/health", reload(service).url)
         assertEquals(0L, checkRepository.count())
         assertNull(reload(service).lastCheckedAt)
+        assertNull(reload(service).claimToken)
+        assertNull(reload(service).claimedUntil)
     }
 
     @Test
@@ -256,6 +275,130 @@ class MonitoringServiceIntegrationTests {
         assertEquals(0L, incidentRepository.count())
         assertEquals(1L, checkRepository.count())
         assertNotNull(reload(healthy).lastCheckedAt)
+        assertNull(reload(failed).claimToken)
+        assertNull(reload(failed).claimedUntil)
+        verify(httpCheckService, times(2)).check(anyService())
+    }
+
+    @Test
+    fun `workers perform different HTTP checks concurrently and check each service once`() {
+        repeat(3) { createService("Service $it") }
+        val started = CountDownLatch(2)
+        val finish = CountDownLatch(1)
+        val checkedIds = ConcurrentHashMap.newKeySet<Long>()
+        `when`(httpCheckService.check(anyService())).thenAnswer { invocation ->
+            assertFalse(TransactionSynchronizationManager.isActualTransactionActive())
+            val service = invocation.getArgument<MonitoredServiceEntity>(0)
+            assertTrue(checkedIds.add(requireNotNull(service.id)), "Service was checked by two workers")
+            started.countDown()
+            assertTrue(finish.await(5, TimeUnit.SECONDS))
+            result(CheckResultStatus.SUCCESS)
+        }
+        val executor = Executors.newFixedThreadPool(2)
+        try {
+            val workers = List(2) { executor.submit { monitoringService.checkDueServices() } }
+            assertTrue(started.await(5, TimeUnit.SECONDS), "Both workers should reach the HTTP check")
+            assertEquals(2, checkedIds.size)
+            assertEquals(2, serviceRepository.findAll().count { it.claimToken != null })
+            finish.countDown()
+            workers.forEach { it.get(5, TimeUnit.SECONDS) }
+            assertEquals(3, checkedIds.size)
+            assertEquals(3L, checkRepository.count())
+            assertTrue(serviceRepository.findAll().all { it.claimToken == null && it.claimedUntil == null })
+        } finally {
+            finish.countDown()
+            executor.shutdownNow()
+            executor.awaitTermination(5, TimeUnit.SECONDS)
+        }
+    }
+
+    @Test
+    fun `claim skips a row locked by another transaction`() {
+        val first = createService("First", nextCheckAt = now.minusSeconds(1))
+        val second = createService("Second")
+        val firstClaimed = CountDownLatch(1)
+        val finish = CountDownLatch(1)
+        val executor = Executors.newFixedThreadPool(2)
+        try {
+            val firstWorker = executor.submit {
+                TransactionTemplate(transactionManager).executeWithoutResult {
+                    assertEquals(first.id, claimNext().id)
+                    firstClaimed.countDown()
+                    assertTrue(finish.await(5, TimeUnit.SECONDS))
+                }
+            }
+            assertTrue(firstClaimed.await(5, TimeUnit.SECONDS))
+            val secondWorker = executor.submit<MonitoredServiceEntity> { claimNext() }
+            assertEquals(second.id, secondWorker.get(3, TimeUnit.SECONDS).id)
+            finish.countDown()
+            firstWorker.get(3, TimeUnit.SECONDS)
+        } finally {
+            finish.countDown()
+            executor.shutdownNow()
+            executor.awaitTermination(5, TimeUnit.SECONDS)
+        }
+    }
+
+    @Test
+    fun `active claim prevents another worker from sending HTTP request`() {
+        val service = createService()
+        val claimed = claimNext()
+        assertEquals(service.id, claimed.id)
+        assertNotNull(claimed.claimToken)
+        assertNotNull(claimed.claimedUntil)
+        assertTrue(jdbcTemplate.queryForObject(
+            "SELECT claimed_until > CURRENT_TIMESTAMP FROM monitored_services WHERE id = ?",
+            Boolean::class.java, service.id
+        )!!)
+
+        monitoringService.checkDueServices()
+
+        verifyNoInteractions(httpCheckService)
+        assertEquals(claimed.claimToken, reload(service).claimToken)
+        assertEquals(0L, checkRepository.count())
+    }
+
+    @Test
+    fun `expired claim is replaced and abandoned check is completed`() {
+        val service = createService()
+        val abandonedToken = claimNext().claimToken
+        expireClaim(service)
+        `when`(httpCheckService.check(anyService())).thenAnswer { invocation ->
+            val claimed = invocation.getArgument<MonitoredServiceEntity>(0)
+            assertNotNull(claimed.claimToken)
+            assertNotEquals(abandonedToken, claimed.claimToken)
+            result(CheckResultStatus.SUCCESS)
+        }
+
+        monitoringService.checkDueServices()
+
+        assertEquals(1L, checkRepository.count())
+        assertEquals(now.plusSeconds(30), reload(service).nextCheckAt)
+        assertNull(reload(service).claimToken)
+        assertNull(reload(service).claimedUntil)
+    }
+
+    @Test
+    fun `old worker cannot save result or release a replacement claim`() {
+        val service = createService(failures = 2)
+        lateinit var replacement: MonitoredServiceEntity
+        lateinit var oldToken: UUID
+        `when`(httpCheckService.check(anyService())).thenAnswer { invocation ->
+            oldToken = requireNotNull(invocation.getArgument<MonitoredServiceEntity>(0).claimToken)
+            expireClaim(service)
+            replacement = claimNext()
+            result(CheckResultStatus.FAILURE)
+        }
+
+        monitoringService.checkDueServices()
+
+        assertEquals(0L, checkRepository.count())
+        assertEquals(0L, incidentRepository.count())
+        assertEquals(2, reload(service).consecutiveFailures)
+        assertNull(reload(service).lastCheckedAt)
+        assertEquals(0, serviceRepository.releaseClaim(requireNotNull(service.id), oldToken))
+        assertEquals(replacement.claimToken, reload(service).claimToken)
+        assertEquals(replacement.claimedUntil, reload(service).claimedUntil)
     }
 
     @Test
@@ -279,6 +422,17 @@ class MonitoringServiceIntegrationTests {
         any(MonitoredServiceEntity::class.java) ?: MonitoredServiceEntity()
 
     private fun anyInstant(): Instant = any(Instant::class.java) ?: now
+
+    private fun claimNext() = requireNotNull(serviceRepository.claimNextDueService(
+        now, UUID.randomUUID(), 5000, emptyList(), false
+    ))
+
+    private fun expireClaim(service: MonitoredServiceEntity) {
+        jdbcTemplate.update(
+            "UPDATE monitored_services SET claimed_until = CURRENT_TIMESTAMP - INTERVAL '1 second' WHERE id = ?",
+            service.id
+        )
+    }
 
     private fun runCheck(status: CheckResultStatus) {
         `when`(httpCheckService.check(anyService()))

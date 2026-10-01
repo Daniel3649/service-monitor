@@ -19,6 +19,20 @@ spring:
   lifecycle:
     timeout-per-shutdown-phase: 30s
 
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState,db
+
 app:
   scheduler:
     enabled: ${APP_SCHEDULER_ENABLED:false}
@@ -26,3 +40,6 @@ app:
   monitoring:
     failure-threshold: ${APP_MONITORING_FAILURE_THRESHOLD}
     recovery-threshold: ${APP_MONITORING_RECOVERY_THRESHOLD}
+    claim-grace-ms: ${APP_MONITORING_CLAIM_GRACE_MS:5000}
+  worker:
+    health-timeout-ms: ${APP_WORKER_HEALTH_TIMEOUT_MS:60000}

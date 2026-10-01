@@ -12,17 +12,21 @@ x-application: &application
     THYMELEAF_CACHE: ${THYMELEAF_CACHE}
     APP_MONITORING_FAILURE_THRESHOLD: ${APP_MONITORING_FAILURE_THRESHOLD}
     APP_MONITORING_RECOVERY_THRESHOLD: ${APP_MONITORING_RECOVERY_THRESHOLD}
+    APP_MONITORING_CLAIM_GRACE_MS: ${APP_MONITORING_CLAIM_GRACE_MS:-5000}
     APP_SCHEDULER_POLL_INTERVAL_MS: ${APP_SCHEDULER_POLL_INTERVAL_MS:-1000}
+    APP_WORKER_HEALTH_TIMEOUT_MS: ${APP_WORKER_HEALTH_TIMEOUT_MS:-60000}
 
   depends_on:
     migrate:
       condition: service_completed_successfully
 
   stop_grace_period: 45s
+  restart: unless-stopped
 
 services:
   nginx:
     image: nginx:stable-alpine
+    restart: unless-stopped
 
     ports:
       - "${APP_PORT}:80"
@@ -31,8 +35,8 @@ services:
       - ./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
 
     depends_on:
-      - app
-      - worker
+      app:
+        condition: service_healthy
 
   app:
     <<: *application
@@ -40,6 +44,12 @@ services:
       <<: *application-environment
       APP_SCHEDULER_ENABLED: "false"
       SPRING_MAIN_WEB_APPLICATION_TYPE: servlet
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "--show-error", "--max-time", "4", "http://127.0.0.1:8080/actuator/health/readiness"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 45s
 
   worker:
     <<: *application
@@ -47,6 +57,12 @@ services:
       <<: *application-environment
       APP_SCHEDULER_ENABLED: "true"
       SPRING_MAIN_WEB_APPLICATION_TYPE: none
+    healthcheck:
+      test: ["CMD-SHELL", "test -r /tmp/service-monitor-worker-heartbeat && test \"$$(cat /tmp/service-monitor-worker-heartbeat)\" -gt \"$$(date +%s)\""]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 45s
 
   migrate:
     image: service-monitor-migrations:${APP_VERSION}
@@ -70,6 +86,7 @@ services:
 
   postgres:
     image: postgres:17
+    restart: unless-stopped
 
     environment:
       POSTGRES_DB: ${POSTGRES_DB}
