@@ -3,19 +3,16 @@ FROM eclipse-temurin:23-jdk AS builder
 
 WORKDIR /app
 
-COPY gradlew .
+COPY --chmod=755 gradlew ./
 COPY gradle ./gradle
-COPY build.gradle.kts .
-COPY settings.gradle.kts .
-
-RUN chmod +x gradlew
+COPY build.gradle.kts settings.gradle.kts ./
 
 COPY src ./src
 
 ARG APP_VERSION
-ENV APP_VERSION=${APP_VERSION}
 
 RUN --mount=type=cache,id=service-monitor-gradle,target=/root/.gradle,sharing=locked \
+    APP_VERSION="${APP_VERSION}" \
     ./gradlew bootJar --no-daemon --build-cache
 
 # RUN
