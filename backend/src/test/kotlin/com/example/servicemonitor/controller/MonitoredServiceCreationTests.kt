@@ -10,8 +10,10 @@ import com.example.servicemonitor.service.MonitoredServiceService
 import jakarta.validation.ConstraintViolationException
 import org.hamcrest.Matchers.containsString
 import org.hibernate.exception.ConstraintViolationException as DatabaseConstraintViolationException
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.MethodSource
 import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.ArgumentCaptor
@@ -59,6 +61,13 @@ class MonitoredServiceCreationTests {
     @Autowired
     private lateinit var monitoredServiceService: MonitoredServiceService
 
+    @BeforeEach
+    fun returnSavedService() {
+        `when`(repository.saveAndFlush(any(MonitoredServiceEntity::class.java))).thenAnswer { invocation ->
+            invocation.getArgument<MonitoredServiceEntity>(0).apply { id = 7 }
+        }
+    }
+
     @Test
     fun `form renders inputs with default settings`() {
         mockMvc.perform(get("/service/new"))
@@ -93,7 +102,7 @@ class MonitoredServiceCreationTests {
         assertEquals(ServiceStatus.UNKNOWN, saved.status)
         assertEquals(0, saved.consecutiveFailures)
         assertEquals(0, saved.consecutiveSuccesses)
-        assertNull(saved.id)
+        assertEquals(7L, saved.id)
         assertNull(saved.lastCheckedAt)
         assertNotNull(saved.nextCheckAt)
         assertTrue(!saved.updatedAt.isBefore(saved.createdAt))
@@ -171,18 +180,19 @@ class MonitoredServiceCreationTests {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = ["monitored_services_name_key", "monitored_services_url_key"])
-    fun `duplicate created by concurrent request displays error page`(constraintName: String) {
+    @CsvSource("monitored_services_name_key,name", "monitored_services_url_key,url")
+    fun `duplicate created by concurrent request returns form with field error`(constraintName: String, field: String) {
         val cause = DatabaseConstraintViolationException(
             "Duplicate service", SQLException("Unique constraint violation", "23505"), constraintName
         )
         `when`(repository.saveAndFlush(any(MonitoredServiceEntity::class.java)))
             .thenThrow(DataIntegrityViolationException("Duplicate service", cause))
         mockMvc.perform(post("/service").param("name", "API").param("url", "https://example.com"))
-            .andExpect(status().isInternalServerError)
-            .andExpect(view().name("error"))
-            .andExpect(content().string(containsString("Something went wrong")))
-            .andExpect(content().string(containsString("Please try again later.")))
+            .andExpect(status().isOk)
+            .andExpect(view().name("service/create"))
+            .andExpect(model().attributeHasFieldErrors("form", field))
+            .andExpect(content().string(containsString("already exists.")))
+            .andExpect(content().string(containsString("value=\"API\"")))
         verify(repository).existsByName("API")
         verify(repository).existsByUrl("https://example.com")
     }

@@ -10,8 +10,10 @@ import com.example.servicemonitor.service.MonitoredServiceService
 import jakarta.validation.ConstraintViolationException
 import org.hamcrest.Matchers.containsString
 import org.hibernate.exception.ConstraintViolationException as DatabaseConstraintViolationException
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.MethodSource
 import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.ArgumentCaptor
@@ -58,6 +60,13 @@ class MonitoredServiceEditingTests {
 
     @Autowired
     private lateinit var monitoredServiceService: MonitoredServiceService
+
+    @BeforeEach
+    fun returnSavedService() {
+        `when`(repository.saveAndFlush(any(MonitoredServiceEntity::class.java))).thenAnswer { invocation ->
+            invocation.getArgument<MonitoredServiceEntity>(0)
+        }
+    }
 
     @Test
     fun `edit form renders existing settings`() {
@@ -192,8 +201,8 @@ class MonitoredServiceEditingTests {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = ["monitored_services_name_key", "monitored_services_url_key"])
-    fun `concurrent duplicate displays error page`(constraintName: String) {
+    @CsvSource("monitored_services_name_key,name", "monitored_services_url_key,url")
+    fun `concurrent duplicate returns edit form with field error`(constraintName: String, field: String) {
         `when`(repository.findByIdForUpdate(7)).thenReturn(existingService())
         val cause = DatabaseConstraintViolationException(
             "Duplicate service", SQLException("Unique constraint violation", "23505"), constraintName
@@ -201,9 +210,11 @@ class MonitoredServiceEditingTests {
         `when`(repository.saveAndFlush(any(MonitoredServiceEntity::class.java)))
             .thenThrow(DataIntegrityViolationException("Duplicate service", cause))
         mockMvc.perform(post("/service/7").param("name", "API").param("url", "https://example.com"))
-            .andExpect(status().isInternalServerError)
-            .andExpect(view().name("error"))
-            .andExpect(content().string(containsString("Please try again later.")))
+            .andExpect(status().isOk)
+            .andExpect(view().name("service/edit"))
+            .andExpect(model().attributeHasFieldErrors("form", field))
+            .andExpect(content().string(containsString("already exists.")))
+            .andExpect(content().string(containsString("value=\"API\"")))
         verify(repository).existsByNameAndIdNot("API", 7)
         verify(repository).existsByUrlAndIdNot("https://example.com", 7)
     }

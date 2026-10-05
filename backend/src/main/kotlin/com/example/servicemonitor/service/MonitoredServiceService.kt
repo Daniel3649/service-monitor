@@ -7,9 +7,11 @@ import com.example.servicemonitor.dto.response.ServiceListItem
 import com.example.servicemonitor.entity.MonitoredServiceEntity
 import com.example.servicemonitor.exception.DuplicateMonitoredServiceException
 import com.example.servicemonitor.exception.MonitoredServiceNotFoundException
+import com.example.servicemonitor.repository.MonitoredServicePersistenceErrors
 import com.example.servicemonitor.repository.MonitoredServiceRepository
 import com.fasterxml.jackson.databind.ObjectMapper
 import jakarta.validation.Valid
+import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import org.springframework.validation.annotation.Validated
@@ -36,7 +38,7 @@ class MonitoredServiceService(
     }
 
     @Transactional
-    fun create(@Valid form: CreateMonitoredServiceForm) {
+    fun create(@Valid form: CreateMonitoredServiceForm): ServiceDetails {
         val normalizedForm = form.copy(
             name = form.name.trim(),
             url = form.url.trim()
@@ -48,7 +50,7 @@ class MonitoredServiceService(
 
         val service = objectMapper.convertValue(normalizedForm, MonitoredServiceEntity::class.java)
 
-        repository.saveAndFlush(service)
+        return save(service)
     }
 
     @Transactional(readOnly = true)
@@ -57,7 +59,7 @@ class MonitoredServiceService(
     }
 
     @Transactional
-    fun update(id: Long, @Valid form: UpdateMonitoredServiceForm) {
+    fun update(id: Long, @Valid form: UpdateMonitoredServiceForm): ServiceDetails {
         val service = repository.findByIdForUpdate(id) ?: throw MonitoredServiceNotFoundException(id)
         val normalizedForm = form.copy(
             name = form.name.trim(),
@@ -70,13 +72,22 @@ class MonitoredServiceService(
 
         objectMapper.updateValue(service, normalizedForm)
         service.updatedAt = Instant.now()
-        repository.saveAndFlush(service)
+        return save(service)
     }
 
     @Transactional
     fun delete(id: Long) {
         val service = findEntityById(id)
         repository.delete(service)
+    }
+
+    private fun save(service: MonitoredServiceEntity): ServiceDetails {
+        val saved = try {
+            repository.saveAndFlush(service)
+        } catch (exception: DataIntegrityViolationException) {
+            throw MonitoredServicePersistenceErrors.translate(exception)
+        }
+        return objectMapper.convertValue(saved, ServiceDetails::class.java)
     }
 
     private fun findConflictingFieldsForCreating(form: CreateMonitoredServiceForm): List<String> = buildList {

@@ -11,7 +11,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler
 import org.springframework.web.bind.annotation.ResponseStatus
 import org.springframework.web.servlet.ModelAndView
 
-@ControllerAdvice(basePackages = ["com.example.servicemonitor.controller"])
+@ControllerAdvice(assignableTypes = [HomeController::class, MonitoredServiceController::class, IncidentController::class])
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 class ExceptionController {
     private val logger = LoggerFactory.getLogger(javaClass)

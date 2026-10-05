@@ -16,6 +16,11 @@ spring:
     encoding: UTF-8
     cache: ${THYMELEAF_CACHE}
 
+  jackson:
+    deserialization:
+      accept-float-as-int: false
+      fail-on-null-for-primitives: true
+
   lifecycle:
     timeout-per-shutdown-phase: 30s
 
