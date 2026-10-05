@@ -1,7 +1,7 @@
 x-application: &application
   image: service-monitor:${APP_VERSION}
   build:
-    context: .
+    context: ./backend
     args:
       APP_VERSION: ${APP_VERSION}
 
@@ -31,7 +31,7 @@ services:
       - "${APP_PORT}:80"
 
     volumes:
-      - ./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./infra/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
 
     depends_on:
       app:
@@ -66,7 +66,7 @@ services:
   migrate:
     image: service-monitor-migrations:${APP_VERSION}
     build:
-      context: .
+      context: ./backend
       dockerfile: Dockerfile.migrate
 
     command: ["update"]
