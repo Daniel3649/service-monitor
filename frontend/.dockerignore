@@ -1,0 +1,11 @@
+.git
+.idea
+.DS_Store
+node_modules
+dist
+tests
+test-results
+playwright-report
+.env
+.env.*
+*.log

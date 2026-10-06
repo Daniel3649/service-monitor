@@ -1,3 +1,5 @@
+name: service-monitor
+
 x-application: &application
   image: service-monitor:${APP_VERSION}
   build:
@@ -36,6 +38,21 @@ services:
     depends_on:
       app:
         condition: service_healthy
+      frontend:
+        condition: service_healthy
+
+  frontend:
+    image: service-monitor-frontend:${APP_VERSION}
+    build:
+      context: ./frontend
+    restart: unless-stopped
+
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--output-document=/dev/null", "--timeout=4", "http://127.0.0.1/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
 
   app:
     <<: *application
