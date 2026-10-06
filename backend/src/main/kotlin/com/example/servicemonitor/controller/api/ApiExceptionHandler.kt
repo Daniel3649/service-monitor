@@ -75,7 +75,7 @@ class ApiExceptionHandler(private val messageSource: MessageSource) {
     private fun duplicateError(fields: List<String>): ResponseEntity<ApiError> = error(
         HttpStatus.CONFLICT, "DUPLICATE_SERVICE", "A service with this name or URL already exists.",
         fields.distinct().associateWith { field ->
-            listOf(messageSource.getMessage("duplicate.form.$field", null, LocaleContextHolder.getLocale()))
+            listOf(messageSource.getMessage("service.$field.duplicate", null, LocaleContextHolder.getLocale()))
         }
     )
 

@@ -1,7 +1,7 @@
 package com.example.servicemonitor.service
 
-import com.example.servicemonitor.dto.request.CreateMonitoredServiceForm
-import com.example.servicemonitor.dto.request.UpdateMonitoredServiceForm
+import com.example.servicemonitor.dto.request.CreateMonitoredServiceRequest
+import com.example.servicemonitor.dto.request.UpdateMonitoredServiceRequest
 import com.example.servicemonitor.dto.response.ServiceDetails
 import com.example.servicemonitor.dto.response.ServiceListItem
 import com.example.servicemonitor.entity.MonitoredServiceEntity
@@ -38,39 +38,34 @@ class MonitoredServiceService(
     }
 
     @Transactional
-    fun create(@Valid form: CreateMonitoredServiceForm): ServiceDetails {
-        val normalizedForm = form.copy(
-            name = form.name.trim(),
-            url = form.url.trim()
+    fun create(@Valid request: CreateMonitoredServiceRequest): ServiceDetails {
+        val normalizedRequest = request.copy(
+            name = request.name.trim(),
+            url = request.url.trim()
         )
-        val conflictingFields = findConflictingFieldsForCreating(normalizedForm)
+        val conflictingFields = findConflictingFieldsForCreating(normalizedRequest)
         if (conflictingFields.isNotEmpty()) {
             throw DuplicateMonitoredServiceException(conflictingFields)
         }
 
-        val service = objectMapper.convertValue(normalizedForm, MonitoredServiceEntity::class.java)
+        val service = objectMapper.convertValue(normalizedRequest, MonitoredServiceEntity::class.java)
 
         return save(service)
     }
 
-    @Transactional(readOnly = true)
-    fun findUpdateFormById(id: Long): UpdateMonitoredServiceForm {
-        return objectMapper.convertValue(findEntityById(id), UpdateMonitoredServiceForm::class.java)
-    }
-
     @Transactional
-    fun update(id: Long, @Valid form: UpdateMonitoredServiceForm): ServiceDetails {
+    fun update(id: Long, @Valid request: UpdateMonitoredServiceRequest): ServiceDetails {
         val service = repository.findByIdForUpdate(id) ?: throw MonitoredServiceNotFoundException(id)
-        val normalizedForm = form.copy(
-            name = form.name.trim(),
-            url = form.url.trim()
+        val normalizedRequest = request.copy(
+            name = request.name.trim(),
+            url = request.url.trim()
         )
-        val conflictingFields = findConflictingFieldsForEditing(normalizedForm, id)
+        val conflictingFields = findConflictingFieldsForEditing(normalizedRequest, id)
         if (conflictingFields.isNotEmpty()) {
             throw DuplicateMonitoredServiceException(conflictingFields)
         }
 
-        objectMapper.updateValue(service, normalizedForm)
+        objectMapper.updateValue(service, normalizedRequest)
         service.updatedAt = Instant.now()
         return save(service)
     }
@@ -90,14 +85,14 @@ class MonitoredServiceService(
         return objectMapper.convertValue(saved, ServiceDetails::class.java)
     }
 
-    private fun findConflictingFieldsForCreating(form: CreateMonitoredServiceForm): List<String> = buildList {
-        if (repository.existsByName(form.name)) add(CreateMonitoredServiceForm::name.name)
-        if (repository.existsByUrl(form.url)) add(CreateMonitoredServiceForm::url.name)
+    private fun findConflictingFieldsForCreating(request: CreateMonitoredServiceRequest): List<String> = buildList {
+        if (repository.existsByName(request.name)) add(CreateMonitoredServiceRequest::name.name)
+        if (repository.existsByUrl(request.url)) add(CreateMonitoredServiceRequest::url.name)
     }
 
-    private fun findConflictingFieldsForEditing(form: UpdateMonitoredServiceForm, id: Long): List<String> = buildList {
-        if (repository.existsByNameAndIdNot(form.name, id)) add(UpdateMonitoredServiceForm::name.name)
-        if (repository.existsByUrlAndIdNot(form.url, id)) add(UpdateMonitoredServiceForm::url.name)
+    private fun findConflictingFieldsForEditing(request: UpdateMonitoredServiceRequest, id: Long): List<String> = buildList {
+        if (repository.existsByNameAndIdNot(request.name, id)) add(UpdateMonitoredServiceRequest::name.name)
+        if (repository.existsByUrlAndIdNot(request.url, id)) add(UpdateMonitoredServiceRequest::url.name)
     }
 
     private fun findEntityById(id: Long): MonitoredServiceEntity =

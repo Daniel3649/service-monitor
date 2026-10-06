@@ -1,7 +1,7 @@
 package com.example.servicemonitor.controller.api
 
-import com.example.servicemonitor.dto.request.CreateMonitoredServiceForm
-import com.example.servicemonitor.dto.request.UpdateMonitoredServiceForm
+import com.example.servicemonitor.dto.request.CreateMonitoredServiceRequest
+import com.example.servicemonitor.dto.request.UpdateMonitoredServiceRequest
 import com.example.servicemonitor.dto.response.CheckResultListItem
 import com.example.servicemonitor.dto.response.IncidentListItem
 import com.example.servicemonitor.dto.response.ServiceDetails
@@ -35,13 +35,13 @@ class MonitoredServiceApiController(
     fun details(@PathVariable id: Long): ServiceDetails = monitoredServiceService.findById(id)
 
     @PostMapping
-    fun create(@Valid @RequestBody request: CreateMonitoredServiceForm): ResponseEntity<ServiceDetails> {
+    fun create(@Valid @RequestBody request: CreateMonitoredServiceRequest): ResponseEntity<ServiceDetails> {
         val service = monitoredServiceService.create(request)
         return ResponseEntity.created(URI.create("/api/services/${service.id}")).body(service)
     }
 
     @PutMapping("/{id}")
-    fun update(@PathVariable id: Long, @Valid @RequestBody request: UpdateMonitoredServiceForm): ServiceDetails =
+    fun update(@PathVariable id: Long, @Valid @RequestBody request: UpdateMonitoredServiceRequest): ServiceDetails =
         monitoredServiceService.update(id, request)
 
     @DeleteMapping("/{id}")

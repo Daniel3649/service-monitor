@@ -1,6 +1,6 @@
 package com.example.servicemonitor.service
 
-import com.example.servicemonitor.dto.request.UpdateMonitoredServiceForm
+import com.example.servicemonitor.dto.request.UpdateMonitoredServiceRequest
 import com.example.servicemonitor.dto.response.HttpCheckResult
 import com.example.servicemonitor.entity.CheckResultStatus
 import com.example.servicemonitor.entity.IncidentEntity
@@ -49,7 +49,6 @@ import kotlin.test.assertTrue
         "spring.datasource.url=\${MONITORING_TEST_DB_URL}",
         "spring.datasource.username=monitoring_test",
         "spring.datasource.password=monitoring_test",
-        "spring.thymeleaf.cache=false",
         "app.monitoring.failure-threshold=3",
         "app.monitoring.recovery-threshold=2",
         "app.monitoring.claim-grace-ms=5000",
@@ -222,7 +221,7 @@ class MonitoringServiceIntegrationTests {
     fun `result for HTTP settings changed during check is discarded`() {
         val service = createService()
         `when`(httpCheckService.check(anyService())).thenAnswer {
-            monitoredServiceService.update(requireNotNull(service.id), UpdateMonitoredServiceForm(
+            monitoredServiceService.update(requireNotNull(service.id), UpdateMonitoredServiceRequest(
                 name = service.name, url = "https://changed.example/health"
             ))
             result(CheckResultStatus.FAILURE)

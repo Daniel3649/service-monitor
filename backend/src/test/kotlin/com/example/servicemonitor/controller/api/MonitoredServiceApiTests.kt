@@ -1,6 +1,5 @@
 package com.example.servicemonitor.controller.api
 
-import com.example.servicemonitor.controller.MonitoredServiceController
 import com.example.servicemonitor.dto.response.CheckResultListItem
 import com.example.servicemonitor.dto.response.IncidentListItem
 import com.example.servicemonitor.entity.CheckResultStatus
@@ -23,6 +22,7 @@ import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.Mockito.`when`
 import org.mockito.Mockito.any
 import org.mockito.Mockito.never
+import org.mockito.Mockito.times
 import org.mockito.Mockito.verify
 import org.mockito.Mockito.verifyNoInteractions
 import org.springframework.beans.factory.annotation.Autowired
@@ -40,16 +40,12 @@ import org.springframework.test.web.servlet.result.MockMvcResultMatchers.content
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.header
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
-import org.springframework.test.web.servlet.result.MockMvcResultMatchers.view
 import java.sql.SQLException
 import java.time.Instant
 import java.util.Optional
 import org.hibernate.exception.ConstraintViolationException as DatabaseConstraintViolationException
 
-@WebMvcTest(
-    controllers = [MonitoredServiceApiController::class, IncidentApiController::class, MonitoredServiceController::class],
-    properties = ["spring.thymeleaf.cache=false"]
-)
+@WebMvcTest(controllers = [MonitoredServiceApiController::class, IncidentApiController::class])
 @Import(MonitoredServiceService::class)
 class MonitoredServiceApiTests {
     @Autowired private lateinit var mockMvc: MockMvc
@@ -136,6 +132,19 @@ class MonitoredServiceApiTests {
             .andExpect(status().isNoContent)
             .andExpect(content().string(""))
         verify(repository).delete(existing)
+    }
+
+    @Test
+    fun `repeated deletion returns JSON 404 without deleting twice`() {
+        val existing = service()
+        `when`(repository.findById(7)).thenReturn(Optional.of(existing), Optional.empty())
+        mockMvc.perform(delete("/api/services/7"))
+            .andExpect(status().isNoContent)
+            .andExpect(content().string(""))
+        mockMvc.perform(delete("/api/services/7"))
+            .andExpect(status().isNotFound)
+            .andExpect(jsonPath("$.code").value("SERVICE_NOT_FOUND"))
+        verify(repository, times(1)).delete(existing)
     }
 
     @Test
@@ -239,10 +248,16 @@ class MonitoredServiceApiTests {
 
     @Test
     fun `invalid path identifier returns a field error`() {
-        mockMvc.perform(get("/api/services/not-a-number"))
-            .andExpect(status().isBadRequest)
-            .andExpect(jsonPath("$.code").value("INVALID_PARAMETER"))
-            .andExpect(jsonPath("$.fieldErrors.id[0]").isNotEmpty())
+        for (request in listOf(
+            get("/api/services/not-a-number"),
+            delete("/api/services/not-a-number"),
+            put("/api/services/not-a-number").contentType(MediaType.APPLICATION_JSON).content(validRequest)
+        )) {
+            mockMvc.perform(request)
+                .andExpect(status().isBadRequest)
+                .andExpect(jsonPath("$.code").value("INVALID_PARAMETER"))
+                .andExpect(jsonPath("$.fieldErrors.id[0]").isNotEmpty())
+        }
         verifyNoInteractions(repository)
     }
 
@@ -290,18 +305,13 @@ class MonitoredServiceApiTests {
     }
 
     @Test
-    fun `API and HTML exception handlers stay isolated`() {
+    fun `unexpected API failure returns JSON without exception details`() {
         `when`(repository.findAllByOrderByNameAsc()).thenThrow(IllegalStateException("sensitive details"))
         mockMvc.perform(get("/api/services"))
             .andExpect(status().isInternalServerError)
             .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
             .andExpect(jsonPath("$.code").value("INTERNAL_ERROR"))
             .andExpect(content().string(not(containsString("sensitive details"))))
-        mockMvc.perform(get("/service"))
-            .andExpect(status().isInternalServerError)
-            .andExpect(view().name("error"))
-            .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_HTML))
-            .andExpect(content().string(containsString("Something went wrong")))
     }
 
     private fun service() = MonitoredServiceEntity(

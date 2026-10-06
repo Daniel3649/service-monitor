@@ -9,7 +9,7 @@ import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.Positive
 import jakarta.validation.constraints.Size
 
-data class CreateMonitoredServiceForm(
+data class CreateMonitoredServiceRequest(
     @field:NotBlank(message = "{service.name.required}")
     @field:Size(max = 100, message = "{service.name.size}")
     var name: String = "",

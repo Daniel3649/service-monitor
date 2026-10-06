@@ -28,7 +28,6 @@ import kotlin.test.assertTrue
     "spring.datasource.url=\${MONITORING_TEST_DB_URL}",
     "spring.datasource.username=monitoring_test",
     "spring.datasource.password=monitoring_test",
-    "spring.thymeleaf.cache=false",
     "app.monitoring.failure-threshold=3",
     "app.monitoring.recovery-threshold=2",
     "app.monitoring.claim-grace-ms=5000",
