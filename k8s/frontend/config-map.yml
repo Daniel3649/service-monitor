@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: frontend-config
+  namespace: service-monitor
+data:
+  FRONTEND_PORT: "80"

@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: app-config
+  namespace: service-monitor
+data:
+  SERVER_PORT: "8080"
