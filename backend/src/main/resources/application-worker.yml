@@ -1,0 +1,11 @@
+spring:
+  application:
+    name: service-monitor-worker
+
+  main:
+    web-application-type: none
+
+app:
+  scheduler:
+    enabled: true
+    poll-interval-ms: ${APP_SCHEDULER_POLL_INTERVAL_MS:1000}

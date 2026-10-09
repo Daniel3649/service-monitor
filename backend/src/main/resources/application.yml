@@ -1,7 +1,4 @@
 spring:
-  application:
-    name: service-monitor
-
   datasource:
     url: ${DB_URL}
     username: ${DB_USERNAME}
@@ -12,33 +9,11 @@ spring:
     hibernate:
       ddl-auto: validate
 
-  jackson:
-    deserialization:
-      accept-float-as-int: false
-      fail-on-null-for-primitives: true
-
   lifecycle:
     timeout-per-shutdown-phase: 30s
 
-management:
-  endpoints:
-    web:
-      exposure:
-        include: health
-  endpoint:
-    health:
-      show-details: never
-      probes:
-        enabled: true
-      group:
-        readiness:
-          include: readinessState,db
-
 app:
-  scheduler:
-    enabled: ${APP_SCHEDULER_ENABLED:false}
-    poll-interval-ms: ${APP_SCHEDULER_POLL_INTERVAL_MS:1000}
   monitoring:
-    failure-threshold: ${APP_MONITORING_FAILURE_THRESHOLD}
-    recovery-threshold: ${APP_MONITORING_RECOVERY_THRESHOLD}
+    failure-threshold: ${APP_MONITORING_FAILURE_THRESHOLD:3}
+    recovery-threshold: ${APP_MONITORING_RECOVERY_THRESHOLD:2}
     claim-grace-ms: ${APP_MONITORING_CLAIM_GRACE_MS:5000}
