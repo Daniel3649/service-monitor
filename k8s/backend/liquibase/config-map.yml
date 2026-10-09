@@ -1,0 +1,8 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: liquibase-config
+  namespace: service-monitor
+data:
+  LIQUIBASE_COMMAND_CHANGELOG_FILE: db/changelog/db.changelog-master.yml
+  LIQUIBASE_SEARCH_PATH: /liquibase/changelog

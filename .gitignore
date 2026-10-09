@@ -43,6 +43,8 @@ out/
 .env.*
 !.env.example
 
+/k8s/backend/shared/database-secrets.yml
+
 node_modules/
 dist/
 .DS_Store
