@@ -3,11 +3,7 @@ FROM eclipse-temurin:23-jdk AS builder
 
 WORKDIR /app
 
-COPY --chmod=755 gradlew ./
-COPY gradle ./gradle
-COPY build.gradle.kts settings.gradle.kts ./
-
-COPY src ./src
+COPY . .
 
 ARG APP_VERSION
 

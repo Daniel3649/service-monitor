@@ -1,8 +1,9 @@
-.git
-.gradle
-.kotlin
-.idea
-build
-*.iml
-.env
-.env.*
+# Include only files needed by bootJar.
+**
+!gradlew
+!build.gradle.kts
+!settings.gradle.kts
+!gradle/libs.versions.toml
+!gradle/wrapper/gradle-wrapper.jar
+!gradle/wrapper/gradle-wrapper.properties
+!src/main/**
