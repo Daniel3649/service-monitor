@@ -3,18 +3,6 @@
 
 REPLICAS ?= 3
 
-up:
-	docker compose up -d --build
-
-down:
-	docker compose down
-
-logs:
-	docker compose logs -f
-
-ps:
-	docker compose ps
-
 deploy:
 	bash scripts/deploy.sh
 
