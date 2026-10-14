@@ -10,6 +10,23 @@ postgres_timeout="${POSTGRES_TIMEOUT:-180s}"
 migration_timeout="${MIGRATION_TIMEOUT:-300s}"
 rollout_timeout="${ROLLOUT_TIMEOUT:-180s}"
 
+if [[ ! "$app_version" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$ ]]; then
+  printf 'APP_VERSION must be a valid Docker image tag: %s\n' "$app_version" >&2
+  exit 2
+fi
+
+render_image_manifest() {
+  local manifest="$1"
+  local container="$2"
+  local image="$3"
+  local image_patch
+
+  image_patch="$(printf '{"spec":{"template":{"spec":{"containers":[{"name":"%s","image":"%s"}]}}}}' \
+    "$container" "$image")"
+  kubectl patch --local -f "$manifest" --type=strategic \
+    --patch "$image_patch" -o yaml
+}
+
 deploy_prepare() {
   if [[ ! -f k8s/backend/shared/database-secrets.yml ]]; then
     printf 'Missing Secret manifest: k8s/backend/shared/database-secrets.yml\n' >&2
@@ -30,12 +47,14 @@ deploy_postgres() {
 
 deploy_migrate() {
   local migration_job
+  local migration_manifest
 
   printf 'Running migrations for version %s...\n' "$app_version"
+  migration_manifest="$(render_image_manifest k8s/backend/liquibase/job.yml liquibase \
+    "service-monitor-migrations:$app_version")"
   kubectl -n "$namespace" apply -f k8s/backend/liquibase/config-map.yml
   migration_job="$(
-    kubectl set image --local -f k8s/backend/liquibase/job.yml \
-      "liquibase=service-monitor-migrations:$app_version" -o yaml |
+    printf '%s\n' "$migration_manifest" |
       kubectl -n "$namespace" create -f - -o name
   )"
   printf 'Waiting for %s...\n' "$migration_job"
@@ -53,8 +72,10 @@ deploy_workload() {
   local container="$2"
   local image="$3"
   local deployment="$4"
+  local workload_manifest
 
-  kubectl set image --local -f "$manifest" "$container=$image" -o yaml |
+  workload_manifest="$(render_image_manifest "$manifest" "$container" "$image")"
+  printf '%s\n' "$workload_manifest" |
     kubectl -n "$namespace" apply -f -
   kubectl -n "$namespace" rollout status "deployment/$deployment" \
     --timeout="$rollout_timeout"
