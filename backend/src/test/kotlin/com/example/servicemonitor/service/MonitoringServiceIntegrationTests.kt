@@ -401,11 +401,14 @@ class MonitoringServiceIntegrationTests {
     }
 
     @Test
-    fun `interrupted check stops processing remaining services`() {
-        createService("First")
-        createService("Second")
+    fun `interrupted check releases its claim and stops processing remaining services`() {
+        val first = createService("First")
+        val second = createService("Second")
         `when`(httpCheckService.check(anyService()))
-            .thenAnswer { throw InterruptedException("Worker is stopping") }
+            .thenAnswer {
+                Thread.currentThread().interrupt()
+                throw InterruptedException("Worker is stopping")
+            }
         try {
             monitoringService.checkDueServices()
             assertTrue(Thread.currentThread().isInterrupted)
@@ -413,6 +416,35 @@ class MonitoringServiceIntegrationTests {
             Thread.interrupted()
         }
         verify(httpCheckService, times(1)).check(anyService())
+        assertEquals(0L, checkRepository.count())
+        verifyNoInteractions(incidentService)
+        assertNull(reload(first).claimToken)
+        assertNull(reload(first).claimedUntil)
+        assertNull(reload(second).claimToken)
+        assertNull(reload(second).lastCheckedAt)
+        assertEquals(first.id, claimNext().id)
+    }
+
+    @Test
+    fun `interrupted worker cannot release a replacement claim`() {
+        val service = createService()
+        lateinit var replacement: MonitoredServiceEntity
+        `when`(httpCheckService.check(anyService())).thenAnswer {
+            expireClaim(service)
+            replacement = claimNext()
+            Thread.currentThread().interrupt()
+            throw InterruptedException("Worker is stopping")
+        }
+
+        try {
+            monitoringService.checkDueServices()
+            assertTrue(Thread.currentThread().isInterrupted)
+        } finally {
+            Thread.interrupted()
+        }
+
+        assertEquals(replacement.claimToken, reload(service).claimToken)
+        assertEquals(replacement.claimedUntil, reload(service).claimedUntil)
         assertEquals(0L, checkRepository.count())
         verifyNoInteractions(incidentService)
     }

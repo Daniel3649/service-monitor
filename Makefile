@@ -6,7 +6,6 @@
 APP_VERSION ?= 0.0.1
 REPLICAS ?= 3
 HELM_TIMEOUT ?= 10m
-HELM_FLAGS ?=
 
 build-deploy:
 	$(MAKE) build
@@ -25,12 +24,12 @@ deploy-prepare:
 
 deploy-postgres:
 	helm upgrade --install service-monitor-db ./helm/service-monitor-db \
-		-n service-monitor --wait --timeout "$(HELM_TIMEOUT)" $(HELM_FLAGS)
+		-n service-monitor --wait --timeout "$(HELM_TIMEOUT)"
 
 deploy-app:
 	helm upgrade --install service-monitor ./helm/service-monitor \
 		-n service-monitor --set-string imageTag="$(APP_VERSION)" \
-		--wait --timeout "$(HELM_TIMEOUT)" $(HELM_FLAGS)
+		--wait --timeout "$(HELM_TIMEOUT)"
 
 k8s-pods:
 	kubectl -n service-monitor get pods -o wide

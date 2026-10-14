@@ -48,7 +48,12 @@ class MonitoringService(
                 val result = httpCheckService.check(service)
                 saveResult(service, result)
             } catch (exception: InterruptedException) {
-                Thread.currentThread().interrupt()
+                Thread.interrupted()
+                try {
+                    releaseClaim(service)
+                } finally {
+                    Thread.currentThread().interrupt()
+                }
                 return
             } catch (exception: RuntimeException) {
                 logger.error("Failed to check monitored service {}", service.id, exception)
