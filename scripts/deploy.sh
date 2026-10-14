@@ -5,15 +5,9 @@ project_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$project_dir"
 
 namespace="service-monitor"
-app_version="${APP_VERSION:-0.0.1}"
 postgres_timeout="${POSTGRES_TIMEOUT:-180s}"
 migration_timeout="${MIGRATION_TIMEOUT:-300s}"
 rollout_timeout="${ROLLOUT_TIMEOUT:-180s}"
-
-if [[ ! "$app_version" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$ ]]; then
-  printf 'APP_VERSION must be a valid Docker image tag: %s\n' "$app_version" >&2
-  exit 2
-fi
 
 render_image_manifest() {
   local manifest="$1"
@@ -114,7 +108,18 @@ if [[ $# -gt 1 ]]; then
   exit 2
 fi
 
-case "${1:-all}" in
+deploy_stage="${1:-all}"
+case "$deploy_stage" in
+  all|migrate|app|worker|frontend)
+    app_version="${APP_VERSION:-0.0.1}"
+    if [[ ! "$app_version" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$ ]]; then
+      printf 'APP_VERSION must be a valid Docker image tag: %s\n' "$app_version" >&2
+      exit 2
+    fi
+    ;;
+esac
+
+case "$deploy_stage" in
   all)
     deploy_prepare
     deploy_postgres

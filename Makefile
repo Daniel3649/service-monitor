@@ -5,10 +5,14 @@
 APP_VERSION ?= 0.0.1
 REPLICAS ?= 3
 
-export APP_VERSION
-
-deploy: deploy-prepare deploy-postgres deploy-migrate deploy-app deploy-worker deploy-frontend deploy-ingress
-	@printf 'Deployment completed successfully.\n'
+deploy:
+	$(MAKE) deploy-prepare
+	$(MAKE) deploy-postgres
+	$(MAKE) deploy-migrate
+	$(MAKE) deploy-app
+	$(MAKE) deploy-worker
+	$(MAKE) deploy-frontend
+	$(MAKE) deploy-ingress
 
 deploy-prepare:
 	bash scripts/deploy.sh prepare
@@ -17,28 +21,19 @@ deploy-postgres:
 	bash scripts/deploy.sh postgres
 
 deploy-migrate:
-	bash scripts/deploy.sh migrate
+	APP_VERSION="$(APP_VERSION)" bash scripts/deploy.sh migrate
 
 deploy-app:
-	bash scripts/deploy.sh app
+	APP_VERSION="$(APP_VERSION)" bash scripts/deploy.sh app
 
 deploy-worker:
-	bash scripts/deploy.sh worker
+	APP_VERSION="$(APP_VERSION)" bash scripts/deploy.sh worker
 
 deploy-frontend:
-	bash scripts/deploy.sh frontend
+	APP_VERSION="$(APP_VERSION)" bash scripts/deploy.sh frontend
 
 deploy-ingress:
 	bash scripts/deploy.sh ingress
-
-ifneq ($(filter deploy,$(if $(MAKECMDGOALS),$(MAKECMDGOALS),$(.DEFAULT_GOAL))),)
-deploy-postgres: deploy-prepare
-deploy-migrate: deploy-postgres
-deploy-app: deploy-migrate
-deploy-worker: deploy-app
-deploy-frontend: deploy-worker
-deploy-ingress: deploy-frontend
-endif
 
 k8s-pods:
 	kubectl -n service-monitor get pods -o wide
@@ -59,12 +54,12 @@ build-deploy:
 	$(MAKE) deploy
 
 build-app:
-	bash scripts/build.sh app
+	APP_VERSION="$(APP_VERSION)" bash scripts/build.sh app
 
 build-worker: build-app
 
 build-migrate:
-	bash scripts/build.sh migrate
+	APP_VERSION="$(APP_VERSION)" bash scripts/build.sh migrate
 
 build-frontend:
-	bash scripts/build.sh frontend
+	APP_VERSION="$(APP_VERSION)" bash scripts/build.sh frontend
