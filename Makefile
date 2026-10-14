@@ -1,6 +1,6 @@
 .PHONY: deploy deploy-prepare deploy-postgres deploy-migrate deploy-app deploy-worker deploy-frontend deploy-ingress
 .PHONY: k8s-pods k8s-scale k8s-port-forward
-.PHONY: build build-app build-worker build-migrate build-frontend
+.PHONY: build build-app build-worker build-migrate build-frontend build-deploy
 
 APP_VERSION ?= 0.0.1
 REPLICAS ?= 3
@@ -53,6 +53,10 @@ k8s-port-forward:
 	kubectl -n kube-system port-forward svc/traefik 8080:80
 
 build: build-app build-migrate build-frontend
+
+build-deploy:
+	$(MAKE) build
+	$(MAKE) deploy
 
 build-app:
 	bash scripts/build.sh app
