@@ -1,10 +1,14 @@
 .PHONY: deploy deploy-prepare deploy-postgres deploy-migrate deploy-app deploy-worker deploy-frontend deploy-ingress
 .PHONY: k8s-pods k8s-scale k8s-port-forward
+.PHONY: build build-app build-worker build-migrate build-frontend
 
+APP_VERSION ?= 0.0.1
 REPLICAS ?= 3
 
-deploy:
-	bash scripts/deploy.sh
+export APP_VERSION
+
+deploy: deploy-prepare deploy-postgres deploy-migrate deploy-app deploy-worker deploy-frontend deploy-ingress
+	@printf 'Deployment completed successfully.\n'
 
 deploy-prepare:
 	bash scripts/deploy.sh prepare
@@ -27,6 +31,15 @@ deploy-frontend:
 deploy-ingress:
 	bash scripts/deploy.sh ingress
 
+ifneq ($(filter deploy,$(if $(MAKECMDGOALS),$(MAKECMDGOALS),$(.DEFAULT_GOAL))),)
+deploy-postgres: deploy-prepare
+deploy-migrate: deploy-postgres
+deploy-app: deploy-migrate
+deploy-worker: deploy-app
+deploy-frontend: deploy-worker
+deploy-ingress: deploy-frontend
+endif
+
 k8s-pods:
 	kubectl -n service-monitor get pods -o wide
 
@@ -38,3 +51,16 @@ k8s-scale:
 
 k8s-port-forward:
 	kubectl -n kube-system port-forward svc/traefik 8080:80
+
+build: build-app build-migrate build-frontend
+
+build-app:
+	bash scripts/build.sh app
+
+build-worker: build-app
+
+build-migrate:
+	bash scripts/build.sh migrate
+
+build-frontend:
+	bash scripts/build.sh frontend
