@@ -2,7 +2,7 @@ apiVersion: apps/v1
 kind: StatefulSet
 metadata:
   name: postgres-stateful
-  namespace: service-monitor
+  namespace: {{ .Release.Namespace }}
 spec:
   serviceName: postgres
   replicas: 1
@@ -16,7 +16,7 @@ spec:
     spec:
       containers:
         - name: postgres
-          image: postgres:17
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
           ports:
             - containerPort: 5432
           env:
@@ -28,12 +28,12 @@ spec:
             - name: POSTGRES_USER
               valueFrom:
                 secretKeyRef:
-                  name: database-secrets
+                  name: {{ .Values.database.existingSecret }}
                   key: DB_USERNAME
             - name: POSTGRES_PASSWORD
               valueFrom:
                 secretKeyRef:
-                  name: database-secrets
+                  name: {{ .Values.database.existingSecret }}
                   key: DB_PASSWORD
             - name: PGDATA
               value: /var/lib/postgresql/data/pgdata
@@ -59,4 +59,4 @@ spec:
 
         resources:
           requests:
-            storage: 1Gi
+            storage: {{ .Values.persistence.size | quote }}

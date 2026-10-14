@@ -1,0 +1,52 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: "{{ .Release.Name }}-migrate"
+  namespace: {{ .Release.Namespace }}
+  annotations:
+    "helm.sh/hook": pre-install,pre-upgrade
+    "helm.sh/hook-delete-policy": before-hook-creation
+spec:
+  activeDeadlineSeconds: 300
+  ttlSecondsAfterFinished: 86400
+  completions: 1
+  parallelism: 1
+  backoffLimit: 3
+
+  template:
+    spec:
+      restartPolicy: Never
+
+      containers:
+        - name: liquibase
+          image: "{{ .Values.images.migrations }}:{{ .Values.imageTag }}"
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+
+          args:
+            - update
+
+          envFrom:
+            - configMapRef:
+                name: {{ .Values.database.configMapName }}
+
+          env:
+            - name: LIQUIBASE_COMMAND_CHANGELOG_FILE
+              value: {{ .Values.migrations.changelogFile | quote }}
+
+            - name: LIQUIBASE_SEARCH_PATH
+              value: {{ .Values.migrations.searchPath | quote }}
+
+            - name: LIQUIBASE_COMMAND_URL
+              value: "jdbc:postgresql://$(DB_HOST):$(DB_PORT)/$(DB_NAME)"
+
+            - name: LIQUIBASE_COMMAND_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.database.existingSecret }}
+                  key: DB_USERNAME
+
+            - name: LIQUIBASE_COMMAND_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.database.existingSecret }}
+                  key: DB_PASSWORD

@@ -1,0 +1,25 @@
+imageTag: "0.0.1"
+
+images:
+  backend: service-monitor
+  migrations: service-monitor-migrations
+  frontend: service-monitor-frontend
+
+imagePullPolicy: IfNotPresent
+
+replicas:
+  app: 1
+  worker: 1
+  frontend: 1
+
+database:
+  configMapName: database-config
+  existingSecret: database-secrets
+
+ingress:
+  className: traefik
+  host: service-monitor.test
+
+migrations:
+  changelogFile: db/changelog/db.changelog-master.yml
+  searchPath: /liquibase/changelog

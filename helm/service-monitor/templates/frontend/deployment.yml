@@ -2,9 +2,9 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: frontend-deployment
-  namespace: service-monitor
+  namespace: {{ .Release.Namespace }}
 spec:
-  replicas: 1
+  replicas: {{ .Values.replicas.frontend }}
   selector:
     matchLabels:
       app: frontend
@@ -15,8 +15,8 @@ spec:
     spec:
       containers:
         - name: frontend
-          image: service-monitor-frontend:0.0.1
-          imagePullPolicy: IfNotPresent
+          image: "{{ .Values.images.frontend }}:{{ .Values.imageTag }}"
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
 
           ports:
             - name: http
@@ -49,4 +49,3 @@ spec:
             periodSeconds: 10
             timeoutSeconds: 5
             failureThreshold: 3
-

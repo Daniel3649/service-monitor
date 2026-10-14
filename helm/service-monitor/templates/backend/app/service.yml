@@ -3,7 +3,7 @@ kind: Service
 
 metadata:
   name: app-service
-  namespace: service-monitor
+  namespace: {{ .Release.Namespace }}
 
 spec:
   type: ClusterIP

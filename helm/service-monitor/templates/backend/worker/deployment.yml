@@ -3,9 +3,9 @@ kind: Deployment
 
 metadata:
   name: worker-deployment
-  namespace: service-monitor
+  namespace: {{ .Release.Namespace }}
 spec:
-  replicas: 1
+  replicas: {{ .Values.replicas.worker }}
   selector:
     matchLabels:
       app: worker
@@ -17,18 +17,18 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: worker
-          image: service-monitor:0.0.1
-          imagePullPolicy: IfNotPresent
+          image: "{{ .Values.images.backend }}:{{ .Values.imageTag }}"
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
 
           envFrom:
             - configMapRef:
-                name: database-config
+                name: {{ .Values.database.configMapName }}
 
             - configMapRef:
                 name: worker-config
 
             - secretRef:
-                name: database-secrets
+                name: {{ .Values.database.existingSecret }}
 
           env:
             - name: SPRING_PROFILES_ACTIVE

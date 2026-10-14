@@ -1,0 +1,10 @@
+image:
+  repository: postgres
+  tag: "17"
+
+database:
+  name: service_monitor
+  existingSecret: database-secrets
+
+persistence:
+  size: 1Gi

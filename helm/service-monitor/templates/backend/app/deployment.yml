@@ -2,9 +2,9 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: app-deployment
-  namespace: service-monitor
+  namespace: {{ .Release.Namespace }}
 spec:
-  replicas: 1
+  replicas: {{ .Values.replicas.app }}
   selector:
     matchLabels:
       app: app
@@ -16,8 +16,8 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: app
-          image: service-monitor:0.0.1
-          imagePullPolicy: IfNotPresent
+          image: "{{ .Values.images.backend }}:{{ .Values.imageTag }}"
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
 
           ports:
             - containerPort: 8080
@@ -27,10 +27,10 @@ spec:
                 name: app-config
 
             - configMapRef:
-                name: database-config
+                name: {{ .Values.database.configMapName }}
 
             - secretRef:
-                name: database-secrets
+                name: {{ .Values.database.existingSecret }}
 
           env:
             - name: SPRING_PROFILES_ACTIVE
