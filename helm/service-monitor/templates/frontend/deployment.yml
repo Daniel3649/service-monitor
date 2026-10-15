@@ -26,6 +26,21 @@ spec:
             - configMapRef:
                 name: frontend-config
 
+          env:
+            - name: APP_NAME
+              value: service-monitor-frontend
+
+            - name: APP_VERSION
+              value: {{ .Values.imageTag | quote }}
+
+            - name: APP_ENV
+              value: {{ .Values.environment | quote }}
+
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+
           startupProbe:
             httpGet:
               path: /healthz
