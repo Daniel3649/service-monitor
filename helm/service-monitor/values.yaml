@@ -23,3 +23,5 @@ ingress:
 migrations:
   changelogFile: db/changelog/db.changelog-master.yml
   searchPath: /liquibase/changelog
+
+environment: local

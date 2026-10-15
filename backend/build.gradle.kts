@@ -36,6 +36,8 @@ dependencies {
     testRuntimeOnly(libs.junit.platform.launcher)
     testCompileOnly(libs.lombok)
     testAnnotationProcessor(libs.lombok)
+
+    runtimeOnly(libs.logstash.logback.encoder)
 }
 
 kotlin {

@@ -39,6 +39,17 @@ spec:
             - name: DB_URL
               value: "jdbc:postgresql://$(DB_HOST):$(DB_PORT)/$(DB_NAME)"
 
+            - name: APP_VERSION
+              value: {{ .Values.imageTag | quote }}
+
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+
+            - name: APP_ENV
+              value: {{ .Values.environment | quote }}
+
           startupProbe:
             httpGet:
               path: /actuator/health/readiness

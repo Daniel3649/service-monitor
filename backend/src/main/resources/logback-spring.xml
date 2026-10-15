@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<configuration>
+    <include resource="org/springframework/boot/logging/logback/defaults.xml"/>
+
+    <springProperty
+        name="APP_NAME"
+        source="spring.application.name"
+        defaultValue="service-monitor"/>
+
+    <springProperty
+            name="APP_VERSION"
+            source="app.version"
+            defaultValue="unknown"/>
+
+    <springProperty
+            name="POD_NAME"
+            source="pod.name"
+            defaultValue="unknown"/>
+
+    <springProperty
+            name="APP_ENV"
+            source="app.env"
+            defaultValue="unknown"/>
+
+
+    <appender name="JSON_STDOUT"
+        class="ch.qos.logback.core.ConsoleAppender">
+
+        <target>System.out</target>
+
+        <encoder class="net.logstash.logback.encoder.LogstashEncoder">
+            <includeContext>false</includeContext>
+
+            <fieldNames>
+                <timestamp>timestamp</timestamp>
+                <level>level</level>
+                <message>message</message>
+            </fieldNames>
+
+            <customFields>
+                {
+                    "service.name":"${APP_NAME}",
+                    "service.version": "${APP_VERSION}",
+                    "service.environment": "${APP_ENV}",
+                    "k8s.pod.name": "${POD_NAME}"
+                }
+            </customFields>
+        </encoder>
+    </appender>
+
+    <root level="INFO">
+        <appender-ref ref="JSON_STDOUT"/>
+    </root>
+</configuration>

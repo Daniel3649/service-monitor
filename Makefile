@@ -6,6 +6,7 @@
 APP_VERSION ?= 0.0.1
 REPLICAS ?= 3
 HELM_TIMEOUT ?= 10m
+APP_ENV ?= local
 
 build-deploy:
 	$(MAKE) build
@@ -28,7 +29,9 @@ deploy-postgres:
 
 deploy-app:
 	helm upgrade --install service-monitor ./helm/service-monitor \
-		-n service-monitor --set-string imageTag="$(APP_VERSION)" \
+		-n service-monitor \
+		--set-string imageTag="$(APP_VERSION)" \
+		--set-string environment="$(APP_ENV)" \
 		--wait --timeout "$(HELM_TIMEOUT)"
 
 k8s-pods:
