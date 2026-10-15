@@ -2,6 +2,7 @@
 .PHONY: k8s-pods k8s-scale k8s-port-forward
 .PHONY: build build-app build-worker build-migrate build-frontend build-deploy
 .PHONY: helm-lint helm-template
+.PHONY: logging-deploy logging-port-forward
 
 APP_VERSION ?= 0.0.1
 REPLICAS ?= 3
@@ -58,3 +59,17 @@ build-migrate:
 
 build-frontend:
 	APP_VERSION="$(APP_VERSION)" bash scripts/build.sh frontend
+
+logging-deploy:
+	helm upgrade --install vls vm/victoria-logs-single \
+		-n logging --create-namespace \
+		-f helm/logging/victoria-logs-values.yaml \
+		--wait --timeout "$(HELM_TIMEOUT)"
+	helm upgrade --install vector vector/vector \
+		-n logging \
+		-f helm/logging/vector-values.yaml \
+		--wait --timeout "$(HELM_TIMEOUT)"
+
+logging-port-forward:
+	kubectl -n logging port-forward \
+		svc/vls-victoria-logs-single-server 9428:9428
