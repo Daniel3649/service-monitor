@@ -42,6 +42,8 @@ out/
 .env
 .env.*
 
+/.local/
+
 /k8s/backend/shared/database-secrets.yml
 
 node_modules/

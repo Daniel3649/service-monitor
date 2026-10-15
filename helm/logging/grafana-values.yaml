@@ -1,3 +1,6 @@
+# The Helm chart generates admin credentials in Secret/grafana.
+# Read them with: make grafana-credentials
+
 service:
   type: ClusterIP
   port: 80

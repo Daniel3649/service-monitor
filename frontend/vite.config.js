@@ -1,7 +1,7 @@
 import { defineConfig } from 'vite'
 
 const proxy = {
-  '/api': { target: 'http://service-monitor.test:8080', changeOrigin: true },
+  '/api': { target: 'http://127.0.0.1:8080', changeOrigin: true },
 }
 
 export default defineConfig({

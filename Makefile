@@ -1,8 +1,9 @@
 .PHONY: deploy deploy-prepare deploy-postgres deploy-app
-.PHONY: k8s-pods k8s-scale k8s-port-forward
+.PHONY: k8s-pods k8s-scale app-port-forward
 .PHONY: build build-app build-worker build-migrate build-frontend build-deploy
-.PHONY: helm-lint helm-template
-.PHONY: logging-deploy logging-port-forward
+.PHONY: helm-repos traefik-deploy helm-lint helm-template
+.PHONY: logging-deploy victoria-logs-deploy vector-deploy grafana-deploy logging-pods
+.PHONY: victoria-logs-port-forward grafana-port-forward grafana-credentials
 
 APP_VERSION ?= 0.0.1
 REPLICAS ?= 3
@@ -35,6 +36,30 @@ deploy-app:
 		--set-string environment="$(APP_ENV)" \
 		--wait --timeout "$(HELM_TIMEOUT)"
 
+helm-repos:
+	helm repo add traefik https://traefik.github.io/charts
+	helm repo add vm https://victoriametrics.github.io/helm-charts/
+	helm repo add vector https://helm.vector.dev
+	helm repo add grafana-community https://grafana-community.github.io/helm-charts
+	helm repo update
+
+traefik-deploy:
+	helm upgrade --install traefik traefik/traefik \
+		--version 41.7.1 \
+		-n kube-system \
+		--set service.spec.type=ClusterIP \
+		--set ingressClass.name=traefik \
+		--wait --timeout "$(HELM_TIMEOUT)"
+
+helm-lint:
+	helm lint ./helm/service-monitor-db ./helm/service-monitor
+
+helm-template:
+	helm template service-monitor-db ./helm/service-monitor-db -n service-monitor
+	helm template service-monitor ./helm/service-monitor -n service-monitor \
+		--set-string imageTag="$(APP_VERSION)" \
+		--set-string environment="$(APP_ENV)"
+
 k8s-pods:
 	kubectl -n service-monitor get pods -o wide
 
@@ -44,7 +69,7 @@ k8s-scale:
 	kubectl -n service-monitor rollout status deployment/worker-deployment --timeout=180s
 	kubectl -n service-monitor rollout status deployment/frontend-deployment --timeout=180s
 
-k8s-port-forward:
+app-port-forward:
 	kubectl -n kube-system port-forward svc/traefik 8080:80
 
 build: build-app build-migrate build-frontend
@@ -61,15 +86,39 @@ build-frontend:
 	APP_VERSION="$(APP_VERSION)" bash scripts/build.sh frontend
 
 logging-deploy:
+	$(MAKE) victoria-logs-deploy
+	$(MAKE) vector-deploy
+	$(MAKE) grafana-deploy
+
+victoria-logs-deploy:
 	helm upgrade --install vls vm/victoria-logs-single \
 		-n logging --create-namespace \
 		-f helm/logging/victoria-logs-values.yaml \
 		--wait --timeout "$(HELM_TIMEOUT)"
+
+vector-deploy:
 	helm upgrade --install vector vector/vector \
 		-n logging \
 		-f helm/logging/vector-values.yaml \
 		--wait --timeout "$(HELM_TIMEOUT)"
 
-logging-port-forward:
+grafana-deploy:
+	helm upgrade --install grafana grafana-community/grafana \
+		-n logging --create-namespace \
+		-f helm/logging/grafana-values.yaml \
+		--wait --timeout "$(HELM_TIMEOUT)"
+
+logging-pods:
+	kubectl -n logging get pods -o wide
+
+victoria-logs-port-forward:
 	kubectl -n logging port-forward \
 		svc/vls-victoria-logs-single-server 9428:9428
+
+grafana-port-forward:
+	kubectl -n logging port-forward \
+		svc/grafana 3000:80
+
+grafana-credentials:
+	@kubectl -n logging get secret grafana \
+		-o go-template='{{printf "Login: %s\nPassword: %s\n" (index .data "admin-user" | base64decode) (index .data "admin-password" | base64decode)}}'
