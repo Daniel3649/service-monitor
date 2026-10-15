@@ -10,6 +10,7 @@ import com.example.servicemonitor.service.CheckResultService
 import com.example.servicemonitor.service.IncidentService
 import com.example.servicemonitor.service.MonitoredServiceService
 import jakarta.validation.Valid
+import org.slf4j.LoggerFactory
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.DeleteMapping
 import org.springframework.web.bind.annotation.GetMapping
@@ -28,6 +29,8 @@ class MonitoredServiceApiController(
     private val checkResultService: CheckResultService,
     private val incidentService: IncidentService
 ) {
+    private val logger = LoggerFactory.getLogger(javaClass)
+
     @GetMapping
     fun list(): List<ServiceListItem> = monitoredServiceService.findAllByOrderByNameAsc()
 
@@ -37,16 +40,30 @@ class MonitoredServiceApiController(
     @PostMapping
     fun create(@Valid @RequestBody request: CreateMonitoredServiceRequest): ResponseEntity<ServiceDetails> {
         val service = monitoredServiceService.create(request)
+        logger.atInfo()
+            .addKeyValue("event", "service_created")
+            .addKeyValue("monitored_service_id", service.id)
+            .log("Monitored service created")
         return ResponseEntity.created(URI.create("/api/services/${service.id}")).body(service)
     }
 
     @PutMapping("/{id}")
-    fun update(@PathVariable id: Long, @Valid @RequestBody request: UpdateMonitoredServiceRequest): ServiceDetails =
-        monitoredServiceService.update(id, request)
+    fun update(@PathVariable id: Long, @Valid @RequestBody request: UpdateMonitoredServiceRequest): ServiceDetails {
+        val service = monitoredServiceService.update(id, request)
+        logger.atInfo()
+            .addKeyValue("event", "service_updated")
+            .addKeyValue("monitored_service_id", service.id)
+            .log("Monitored service updated")
+        return service
+    }
 
     @DeleteMapping("/{id}")
     fun delete(@PathVariable id: Long): ResponseEntity<Void> {
         monitoredServiceService.delete(id)
+        logger.atInfo()
+            .addKeyValue("event", "service_deleted")
+            .addKeyValue("monitored_service_id", id)
+            .log("Monitored service deleted")
         return ResponseEntity.noContent().build()
     }
 
