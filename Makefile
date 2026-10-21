@@ -113,6 +113,16 @@ grafana-deploy:
 		-f helm/logging/grafana-values.yaml \
 		--wait --timeout "$(HELM_TIMEOUT)"
 
+victoria-metrics-deploy:
+	helm upgrade --install vm vm/victoria-metrics-single \
+      --version 0.49.0 \
+      --namespace monitoring \
+      --create-namespace \
+      -f helm/monitoring/guide-vmsingle-values.yaml \
+      -f helm/monitoring/victoria-metrics-values.yaml \
+      --wait \
+      --timeout 5m
+
 logging-pods:
 	kubectl -n logging get pods -o wide
 
@@ -123,6 +133,11 @@ victoria-logs-port-forward:
 grafana-port-forward:
 	kubectl -n logging port-forward \
 		svc/grafana 3000:80
+
+victoria-metrics-port-forward:
+	kubectl -n monitoring port-forward \
+      svc/vm-victoria-metrics-single-server \
+      8428:8428
 
 grafana-credentials:
 	@kubectl -n logging get secret grafana \
