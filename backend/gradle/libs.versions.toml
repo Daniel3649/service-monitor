@@ -27,6 +27,8 @@ junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher
 
 logstash-logback-encoder = { module = "net.logstash.logback:logstash-logback-encoder", version.ref = "logstash-logback-encoder" }
 
+micrometer-registry-prometheus = { module = "io.micrometer:micrometer-registry-prometheus" }
+
 [plugins]
 kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
 kotlin-spring = { id = "org.jetbrains.kotlin.plugin.spring", version.ref = "kotlin" }
