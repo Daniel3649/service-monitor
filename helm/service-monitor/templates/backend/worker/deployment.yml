@@ -20,6 +20,11 @@ spec:
           image: "{{ .Values.images.backend }}:{{ .Values.imageTag }}"
           imagePullPolicy: {{ .Values.imagePullPolicy }}
 
+          ports:
+            - name: metrics
+              containerPort: 9400
+              protocol: TCP
+
           envFrom:
             - configMapRef:
                 name: {{ .Values.database.configMapName }}

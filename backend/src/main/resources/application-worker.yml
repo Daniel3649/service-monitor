@@ -5,7 +5,15 @@ spring:
   main:
     web-application-type: none
 
+management:
+  metrics:
+    tags:
+      application: ${spring.application.name}
+
 app:
+  metrics:
+    port: ${WORKER_METRICS_PORT:9400}
+
   scheduler:
     enabled: true
     poll-interval-ms: ${APP_SCHEDULER_POLL_INTERVAL_MS:1000}

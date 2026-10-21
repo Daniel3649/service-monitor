@@ -27,6 +27,7 @@ dependencies {
     implementation(libs.spring.boot.starter.data.jpa)
     implementation(libs.spring.boot.starter.actuator)
     implementation(libs.micrometer.registry.prometheus)
+    implementation(libs.prometheus.metrics.exporter.httpserver)
 
     runtimeOnly(libs.postgresql)
 
