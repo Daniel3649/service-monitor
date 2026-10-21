@@ -47,8 +47,7 @@ traefik-deploy:
 	helm upgrade --install traefik traefik/traefik \
 		--version 41.7.1 \
 		-n kube-system \
-		--set service.spec.type=ClusterIP \
-		--set ingressClass.name=traefik \
+		-f helm/traefik/values.yaml \
 		--wait --timeout "$(HELM_TIMEOUT)"
 
 helm-lint:

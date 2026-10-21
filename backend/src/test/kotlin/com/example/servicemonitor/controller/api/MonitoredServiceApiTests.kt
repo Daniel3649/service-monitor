@@ -299,6 +299,7 @@ class MonitoredServiceApiTests {
         `when`(repository.saveAndFlush(any(MonitoredServiceEntity::class.java))).thenThrow(databaseException(state, constraint))
         mockMvc.perform(post("/api/services").contentType(MediaType.APPLICATION_JSON).content(validRequest))
             .andExpect(status().isInternalServerError)
+            .andExpect(header().doesNotExist("X-Trace-Id"))
             .andExpect(jsonPath("$.code").value("INTERNAL_ERROR"))
             .andExpect(jsonPath("$.fieldErrors").isEmpty())
             .andExpect(content().string(not(containsString("sensitive SQL"))))
@@ -307,8 +308,10 @@ class MonitoredServiceApiTests {
     @Test
     fun `unexpected API failure returns JSON without exception details`() {
         `when`(repository.findAllByOrderByNameAsc()).thenThrow(IllegalStateException("sensitive details"))
-        mockMvc.perform(get("/api/services"))
+        val traceId = "4bf92f3577b34da6a3ce929d0e0e4736"
+        mockMvc.perform(get("/api/services").header("traceparent", "00-$traceId-00f067aa0ba902b7-01"))
             .andExpect(status().isInternalServerError)
+            .andExpect(header().string("X-Trace-Id", traceId))
             .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
             .andExpect(jsonPath("$.code").value("INTERNAL_ERROR"))
             .andExpect(content().string(not(containsString("sensitive details"))))

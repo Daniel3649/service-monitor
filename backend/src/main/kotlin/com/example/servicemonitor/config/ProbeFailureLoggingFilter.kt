@@ -14,10 +14,9 @@ import org.springframework.web.filter.OncePerRequestFilter
     type = ConditionalOnWebApplication.Type.SERVLET
 )
 class ProbeFailureLoggingFilter : OncePerRequestFilter() {
-    private val probeLogger = LoggerFactory.getLogger(javaClass)
 
-    override fun shouldNotFilter(request: HttpServletRequest) : Boolean =
-        request.requestURI != "/actuator/health/readiness"
+    override fun shouldNotFilter(request: HttpServletRequest): Boolean =
+        request.requestURI != request.contextPath + READINESS_PATH
 
     override fun doFilterInternal(
         request: HttpServletRequest,
@@ -27,22 +26,24 @@ class ProbeFailureLoggingFilter : OncePerRequestFilter() {
         try {
             filterChain.doFilter(request, response)
         } catch (exception: Exception) {
-            probeLogger.error(
-                "Probe request failed: method={} path={}",
-                request.method,
-                request.requestURI,
-                exception
-            )
+            probeLogger.atError()
+                .setCause(exception)
+                .log("Readiness probe failed")
             throw exception
         }
 
-        if (response.status in 500..599) {
-            probeLogger.warn(
-                "Probe returned an error: method={} path={} status={}",
-                request.method,
-                request.requestURI,
-                response.status
-            )
+        if (response.status !in 200..399) {
+            probeLogger.atWarn()
+                .addKeyValue("http.status_code", response.status)
+                .log("Readiness probe returned unsuccessful status")
         }
+    }
+
+    companion object {
+        private const val READINESS_PATH = "/actuator/health/readiness"
+
+        private val probeLogger = LoggerFactory.getLogger(
+            ProbeFailureLoggingFilter::class.java
+        )
     }
 }

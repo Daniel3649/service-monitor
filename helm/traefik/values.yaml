@@ -1,0 +1,20 @@
+service:
+  spec:
+    type: ClusterIP
+
+ingressClass:
+  name: traefik
+
+log:
+  format: json
+
+accessLog:
+  enabled: true
+  format: json
+  filters:
+    statusCodes: "100-199,300-599"
+    minDuration: "500ms"
+
+tracing:
+  serviceName: service-monitor-traefik
+  sampleRate: 1.0

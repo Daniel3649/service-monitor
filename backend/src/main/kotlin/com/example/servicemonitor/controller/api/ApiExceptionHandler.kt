@@ -22,7 +22,6 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 @RestControllerAdvice(basePackageClasses = [MonitoredServiceApiController::class])
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 class ApiExceptionHandler(private val messageSource: MessageSource) {
-    private val logger = LoggerFactory.getLogger(javaClass)
 
     @ExceptionHandler(MethodArgumentNotValidException::class)
     fun invalidRequest(exception: MethodArgumentNotValidException): ResponseEntity<ApiError> {
@@ -55,10 +54,21 @@ class ApiExceptionHandler(private val messageSource: MessageSource) {
 
     @ExceptionHandler(Exception::class)
     fun unexpectedError(exception: Exception): ResponseEntity<ApiError> {
-        val response = exception as? ErrorResponse ?: return internalError(exception)
-        if (response.statusCode.is5xxServerError) return internalError(exception)
+        val response = exception as? ErrorResponse
+            ?: return internalError(exception)
+
+        if (response.statusCode.is5xxServerError) {
+            return internalError(exception)
+        }
+
         val status = HttpStatus.resolve(response.statusCode.value())
-        return error(response.statusCode, status?.name ?: "REQUEST_ERROR", status?.reasonPhrase ?: "Request failed.", headers = response.headers)
+
+        return error(
+            response.statusCode,
+            status?.name ?: "REQUEST_ERROR",
+            status?.reasonPhrase ?: "Request failed.",
+            headers = response.headers
+        )
     }
 
     private fun validationError(errors: List<Pair<String, String>>): ResponseEntity<ApiError> = error(
@@ -80,8 +90,18 @@ class ApiExceptionHandler(private val messageSource: MessageSource) {
     )
 
     private fun internalError(exception: Exception): ResponseEntity<ApiError> {
-        logger.error("Failed to handle API request", exception)
-        return error(HttpStatus.INTERNAL_SERVER_ERROR, "INTERNAL_ERROR", "We could not complete your request. Please try again later.")
+        val status = HttpStatus.INTERNAL_SERVER_ERROR
+
+        logger.atError()
+            .setCause(exception)
+            .addKeyValue("http.status_code", status.value())
+            .log("Failed to handle API request")
+
+        return error(
+            status,
+            "INTERNAL_ERROR",
+            "We could not complete your request. Please try again later."
+        )
     }
 
     private fun error(
@@ -91,4 +111,8 @@ class ApiExceptionHandler(private val messageSource: MessageSource) {
         fieldErrors: Map<String, List<String>> = emptyMap(),
         headers: HttpHeaders = HttpHeaders.EMPTY
     ): ResponseEntity<ApiError> = ResponseEntity.status(status).headers(headers).body(ApiError(status.value(), code, message, fieldErrors))
+
+    companion object {
+        private val logger = LoggerFactory.getLogger(ApiExceptionHandler::class.java)
+    }
 }

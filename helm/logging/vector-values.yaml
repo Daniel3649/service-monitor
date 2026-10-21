@@ -24,11 +24,19 @@ customConfig:
       extra_label_selector: "app in (app,worker,frontend)"
       max_line_bytes: 262144
 
+    traefik_logs:
+      type: kubernetes_logs
+      self_node_name: "${VECTOR_SELF_NODE_NAME}"
+      extra_namespace_label_selector: "kubernetes.io/metadata.name=kube-system"
+      extra_label_selector: "app.kubernetes.io/name=traefik"
+      max_line_bytes: 262144
+
   transforms:
     parse_application_logs:
       type: remap
       inputs:
         - application_logs
+        - traefik_logs
       source: |
         parsed, err = parse_json(.message)
 
@@ -41,6 +49,38 @@ customConfig:
         ."k8s.namespace.name" = .kubernetes.pod_namespace
         ."k8s.pod.name" = .kubernetes.pod_name
         ."k8s.container.name" = .kubernetes.container_name
+
+        if .kubernetes.pod_namespace == "kube-system" && .kubernetes.pod_labels."app.kubernetes.io/name" == "traefik" {
+          ."service.name" = "service-monitor-traefik"
+
+          if exists(.TraceId) {
+            .trace_id = .TraceId
+          }
+
+          if exists(.StartUTC) {
+            .timestamp = .StartUTC
+          } else if exists(.time) {
+            .timestamp = .time
+          }
+
+          if exists(.DownstreamStatus) {
+            status = to_int(.DownstreamStatus) ?? 0
+            ."http.status_code" = status
+            ."http.method" = .RequestMethod
+            ."url.path" = .RequestPath
+            .message = (to_string(.RequestMethod) ?? "") + " " + (to_string(.RequestPath) ?? "")
+
+            if status >= 500 {
+              .level = "ERROR"
+            } else if status >= 400 {
+              .level = "WARN"
+            } else {
+              .level = "INFO"
+            }
+          } else {
+            .level = upcase(to_string(.level) ?? "UNKNOWN")
+          }
+        }
 
         if !exists(."service.name") {
           ."service.name" = "service-monitor-" + string!(.kubernetes.container_name)

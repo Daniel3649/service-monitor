@@ -17,17 +17,23 @@ import org.slf4j.LoggerFactory
 import org.springframework.mock.web.MockHttpServletRequest
 import org.springframework.mock.web.MockHttpServletResponse
 import java.io.IOException
-import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class ProbeFailureLoggingFilterTests {
+    private val mdcFilter = RequestMdcFilter()
     private val filter = ProbeFailureLoggingFilter()
     private val logger = LoggerFactory.getLogger(ProbeFailureLoggingFilter::class.java) as Logger
-    private val appender = ListAppender<ILoggingEvent>()
+    private val appender = object : ListAppender<ILoggingEvent>() {
+        override fun append(event: ILoggingEvent) {
+            event.prepareForDeferredProcessing()
+            super.append(event)
+        }
+    }
     private var previousLevel: Level? = null
 
     @BeforeEach
@@ -47,23 +53,24 @@ class ProbeFailureLoggingFilterTests {
     }
 
     @ParameterizedTest
-    @ValueSource(ints = [200, 204, 302, 400, 404, 499])
-    fun `probe responses below 500 are not logged`(status: Int) {
+    @ValueSource(ints = [200, 204, 302, 399])
+    fun `successful probe responses are not logged`(status: Int) {
         executeRequest("/actuator/health/readiness", status)
 
         assertTrue(appender.list.isEmpty())
     }
 
     @ParameterizedTest
-    @ValueSource(ints = [500, 502, 503, 599])
-    fun `probe server errors are logged once with request details`(status: Int) {
+    @ValueSource(ints = [400, 404, 499, 500, 502, 503, 599])
+    fun `unsuccessful probe responses are logged once with request details`(status: Int) {
         executeRequest("/actuator/health/readiness", status)
 
         val event = appender.list.single()
         assertEquals(Level.WARN, event.level)
-        assertContains(event.formattedMessage, "method=GET")
-        assertContains(event.formattedMessage, "path=/actuator/health/readiness")
-        assertContains(event.formattedMessage, "status=$status")
+        assertEquals("Readiness probe returned unsuccessful status", event.formattedMessage)
+        assertEquals("GET", event.mdcPropertyMap["http.method"])
+        assertEquals("/actuator/health/readiness", event.mdcPropertyMap["url.path"])
+        assertEquals(status, event.keyValuePairs.single { it.key == "http.status_code" }.value)
     }
 
     @ParameterizedTest
@@ -77,22 +84,43 @@ class ProbeFailureLoggingFilterTests {
     @ParameterizedTest
     @MethodSource("probeFailures")
     fun `probe exceptions are logged with stack trace and rethrown unchanged`(failure: Exception) {
-        val request = MockHttpServletRequest("GET", "/actuator/health/readiness")
+        val request = MockHttpServletRequest("GET", "/actuator/health/readiness").apply {
+            addHeader("traceparent", "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01")
+        }
         val response = MockHttpServletResponse()
 
         val thrown = assertFailsWith<Exception> {
-            filter.doFilter(request, response, FilterChain { _, _ -> throw failure })
+            executeFilter(request, response, FilterChain { _, _ -> throw failure })
         }
 
         assertSame(failure, thrown)
         val event = appender.list.single()
         assertEquals(Level.ERROR, event.level)
-        assertContains(event.formattedMessage, "method=GET")
-        assertContains(event.formattedMessage, "path=/actuator/health/readiness")
+        assertEquals("Readiness probe failed", event.formattedMessage)
+        assertEquals("GET", event.mdcPropertyMap["http.method"])
+        assertEquals("/actuator/health/readiness", event.mdcPropertyMap["url.path"])
+        val traceId = assertNotNull(event.mdcPropertyMap["trace_id"])
+        assertEquals(traceId, response.getHeader("X-Trace-Id"))
         val throwable = assertNotNull(event.throwableProxy)
         assertEquals(failure.javaClass.name, throwable.className)
         assertEquals(failure.message, throwable.message)
         assertTrue(throwable.stackTraceElementProxyArray.isNotEmpty())
+    }
+
+    @Test
+    fun `direct probe exceptions are logged without generating a trace ID`() {
+        val request = MockHttpServletRequest("GET", "/actuator/health/readiness")
+        val response = MockHttpServletResponse()
+
+        assertFailsWith<ServletException> {
+            executeFilter(request, response, FilterChain { _, _ -> throw ServletException("Probe failed") })
+        }
+
+        val event = appender.list.single()
+        assertEquals(Level.ERROR, event.level)
+        assertNotNull(event.throwableProxy)
+        assertNull(event.mdcPropertyMap["trace_id"])
+        assertNull(response.getHeader("X-Trace-Id"))
     }
 
     @Test
@@ -102,7 +130,7 @@ class ProbeFailureLoggingFilterTests {
         val response = MockHttpServletResponse()
 
         val thrown = assertFailsWith<ServletException> {
-            filter.doFilter(request, response, FilterChain { _, _ -> throw failure })
+            executeFilter(request, response, FilterChain { _, _ -> throw failure })
         }
 
         assertSame(failure, thrown)
@@ -114,7 +142,7 @@ class ProbeFailureLoggingFilterTests {
         val response = MockHttpServletResponse()
         var handlerCalls = 0
 
-        filter.doFilter(request, response, FilterChain { incomingRequest, outgoingResponse ->
+        executeFilter(request, response, FilterChain { incomingRequest, outgoingResponse ->
             handlerCalls++
             assertSame(request, incomingRequest)
             assertSame(response, outgoingResponse)
@@ -123,6 +151,16 @@ class ProbeFailureLoggingFilterTests {
 
         assertEquals(1, handlerCalls)
         assertEquals(status, response.status)
+    }
+
+    private fun executeFilter(
+        request: MockHttpServletRequest,
+        response: MockHttpServletResponse,
+        filterChain: FilterChain
+    ) {
+        mdcFilter.doFilter(request, response, FilterChain { incomingRequest, outgoingResponse ->
+            filter.doFilter(incomingRequest, outgoingResponse, filterChain)
+        })
     }
 
     companion object {
