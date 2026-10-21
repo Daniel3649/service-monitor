@@ -1,5 +1,5 @@
 .PHONY: deploy deploy-prepare deploy-postgres deploy-app
-.PHONY: k8s-pods k8s-scale app-port-forward
+.PHONY: k8s-pods k8s-scale app-restart app-port-forward
 .PHONY: build build-app build-worker build-migrate build-frontend build-deploy
 .PHONY: helm-repos traefik-deploy helm-lint helm-template
 .PHONY: logging-deploy victoria-logs-deploy vector-deploy grafana-deploy logging-pods
@@ -64,6 +64,12 @@ k8s-pods:
 
 k8s-scale:
 	kubectl -n service-monitor scale deployment/app-deployment deployment/worker-deployment deployment/frontend-deployment --replicas=$(REPLICAS)
+	kubectl -n service-monitor rollout status deployment/app-deployment --timeout=180s
+	kubectl -n service-monitor rollout status deployment/worker-deployment --timeout=180s
+	kubectl -n service-monitor rollout status deployment/frontend-deployment --timeout=180s
+
+restart:
+	kubectl -n service-monitor rollout restart deployment/app-deployment deployment/worker-deployment deployment/frontend-deployment
 	kubectl -n service-monitor rollout status deployment/app-deployment --timeout=180s
 	kubectl -n service-monitor rollout status deployment/worker-deployment --timeout=180s
 	kubectl -n service-monitor rollout status deployment/frontend-deployment --timeout=180s
