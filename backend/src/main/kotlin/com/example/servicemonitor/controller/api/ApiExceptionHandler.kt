@@ -110,7 +110,16 @@ class ApiExceptionHandler(private val messageSource: MessageSource) {
         message: String,
         fieldErrors: Map<String, List<String>> = emptyMap(),
         headers: HttpHeaders = HttpHeaders.EMPTY
-    ): ResponseEntity<ApiError> = ResponseEntity.status(status).headers(headers).body(ApiError(status.value(), code, message, fieldErrors))
+    ): ResponseEntity<ApiError> {
+        if (status.is4xxClientError) {
+            logger.atInfo()
+                .addKeyValue("http.status_code", status.value())
+                .addKeyValue("error.code", code)
+                .log("API request rejected")
+        }
+
+        return ResponseEntity.status(status).headers(headers).body(ApiError(status.value(), code, message, fieldErrors))
+    }
 
     companion object {
         private val logger = LoggerFactory.getLogger(ApiExceptionHandler::class.java)

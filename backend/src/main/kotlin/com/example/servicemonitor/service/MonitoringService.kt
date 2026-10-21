@@ -63,21 +63,22 @@ class MonitoringService(
     }
 
     private fun saveResult(checkedService: MonitoredServiceEntity, result: HttpCheckResult) {
-        transactionTemplate.executeWithoutResult {
+        val statusChange = transactionTemplate.execute {
             val service = serviceRepository.findByIdForUpdate(requireNotNull(checkedService.id))
-                ?: return@executeWithoutResult
+                ?: return@execute null
 
-            if (service.claimToken != checkedService.claimToken) return@executeWithoutResult
+            if (service.claimToken != checkedService.claimToken) return@execute null
 
             if (service.nextCheckAt != checkedService.nextCheckAt || !sameHttpSettings(service, checkedService)) {
                 clearClaim(service)
-                return@executeWithoutResult
+                return@execute null
             }
 
             val checkResult = objectMapper.updateValue(
                 CheckResultEntity(service = service, result = result.result), result
             )
             checkResultRepository.save(checkResult)
+            val previousStatus = service.status
             updateState(service, result)
 
             val completedAt = clock.instant()
@@ -86,6 +87,18 @@ class MonitoringService(
             service.updatedAt = completedAt
             clearClaim(service)
             serviceRepository.save(service)
+
+            if (previousStatus != service.status) previousStatus to service.status else null
+        }
+
+        if (statusChange != null) {
+            val (previousStatus, newStatus) = statusChange
+            val event = if (newStatus == ServiceStatus.UP) logger.atInfo() else logger.atWarn()
+            event.addKeyValue("event", "service_status_changed")
+                .addKeyValue("monitored_service_id", checkedService.id)
+                .addKeyValue("previous_status", previousStatus.name)
+                .addKeyValue("new_status", newStatus.name)
+                .log("Monitored service status changed")
         }
     }
 
