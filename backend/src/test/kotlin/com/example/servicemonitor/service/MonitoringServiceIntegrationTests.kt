@@ -1,14 +1,17 @@
 package com.example.servicemonitor.service
 
+import com.example.servicemonitor.dto.request.CreateMonitoredServiceRequest
 import com.example.servicemonitor.dto.request.UpdateMonitoredServiceRequest
 import com.example.servicemonitor.dto.response.HttpCheckResult
 import com.example.servicemonitor.entity.CheckResultStatus
 import com.example.servicemonitor.entity.IncidentEntity
 import com.example.servicemonitor.entity.MonitoredServiceEntity
 import com.example.servicemonitor.entity.ServiceStatus
+import com.example.servicemonitor.exception.DuplicateMonitoredServiceException
 import com.example.servicemonitor.repository.CheckResultRepository
 import com.example.servicemonitor.repository.IncidentRepository
 import com.example.servicemonitor.repository.MonitoredServiceRepository
+import io.micrometer.core.instrument.MeterRegistry
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.Timeout
@@ -36,6 +39,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
@@ -64,6 +68,7 @@ class MonitoringServiceIntegrationTests {
     @Autowired private lateinit var monitoredServiceService: MonitoredServiceService
     @Autowired private lateinit var jdbcTemplate: JdbcTemplate
     @Autowired private lateinit var transactionManager: PlatformTransactionManager
+    @Autowired private lateinit var registry: MeterRegistry
     @MockitoBean private lateinit var httpCheckService: HttpCheckService
     @MockitoBean private lateinit var clock: Clock
     @MockitoSpyBean private lateinit var incidentService: IncidentService
@@ -105,26 +110,31 @@ class MonitoringServiceIntegrationTests {
 
     @Test
     fun `DOWN and incident appear at failure threshold and repeated failures do not duplicate incident`() {
+        val openedBefore = counter("service.monitor.incidents.opened")
         val service = createService()
         runCheck(CheckResultStatus.FAILURE)
         runCheck(CheckResultStatus.FAILURE)
         assertEquals(ServiceStatus.UP, reload(service).status)
         assertEquals(0L, incidentRepository.count())
+        assertEquals(openedBefore, counter("service.monitor.incidents.opened"))
 
         val thresholdTime = now
         runCheck(CheckResultStatus.FAILURE)
         assertEquals(ServiceStatus.DOWN, reload(service).status)
         assertEquals(3, reload(service).consecutiveFailures)
         assertEquals(thresholdTime, incidentRepository.findAll().single().startedAt)
+        assertEquals(openedBefore + 1, counter("service.monitor.incidents.opened"))
 
         runCheck(CheckResultStatus.FAILURE)
         assertEquals(4, reload(service).consecutiveFailures)
         assertEquals(1L, incidentRepository.count())
         assertEquals(4L, checkRepository.count())
+        assertEquals(openedBefore + 1, counter("service.monitor.incidents.opened"))
     }
 
     @Test
     fun `recovery requires consecutive successes and closes incident at threshold`() {
+        val resolvedBefore = counter("service.monitor.incidents.resolved")
         val service = createService(status = ServiceStatus.DOWN, failures = 3)
         openIncident(service)
         runCheck(CheckResultStatus.SUCCESS)
@@ -132,12 +142,17 @@ class MonitoringServiceIntegrationTests {
         assertEquals(1, reload(service).consecutiveSuccesses)
         assertEquals(0, reload(service).consecutiveFailures)
         assertNull(incidentRepository.findAll().single().resolvedAt)
+        assertEquals(resolvedBefore, counter("service.monitor.incidents.resolved"))
 
         val recoveryTime = now
         runCheck(CheckResultStatus.SUCCESS)
         assertEquals(ServiceStatus.UP, reload(service).status)
         assertEquals(2, reload(service).consecutiveSuccesses)
         assertEquals(recoveryTime, incidentRepository.findAll().single().resolvedAt)
+        assertEquals(resolvedBefore + 1, counter("service.monitor.incidents.resolved"))
+
+        runCheck(CheckResultStatus.SUCCESS)
+        assertEquals(resolvedBefore + 1, counter("service.monitor.incidents.resolved"))
     }
 
     @Test
@@ -254,6 +269,7 @@ class MonitoringServiceIntegrationTests {
 
     @Test
     fun `failed incident write rolls back check and state while other services continue`() {
+        val openedBefore = counter("service.monitor.incidents.opened")
         val failed = createService("Failed", failures = 2, nextCheckAt = now.minusSeconds(1))
         val healthy = createService("Healthy")
         `when`(httpCheckService.check(anyService())).thenAnswer { invocation ->
@@ -277,6 +293,90 @@ class MonitoringServiceIntegrationTests {
         assertNull(reload(failed).claimToken)
         assertNull(reload(failed).claimedUntil)
         verify(httpCheckService, times(2)).check(anyService())
+        assertEquals(openedBefore, counter("service.monitor.incidents.opened"))
+    }
+
+    @Test
+    fun `service operation counters change only after the outer transaction commits`() {
+        val transaction = TransactionTemplate(transactionManager)
+        val createdBefore = operationCount("create")
+        val updatedBefore = operationCount("update")
+        val deletedBefore = operationCount("delete")
+
+        val created = requireNotNull(transaction.execute {
+            val response = monitoredServiceService.create(CreateMonitoredServiceRequest(
+                name = "Metrics", url = "https://metrics.example/health"
+            ))
+            assertEquals(createdBefore, operationCount("create"))
+            response
+        })
+        assertEquals(createdBefore + 1, operationCount("create"))
+
+        transaction.executeWithoutResult {
+            monitoredServiceService.update(created.id, UpdateMonitoredServiceRequest(
+                name = "Metrics updated", url = "https://metrics.example/updated"
+            ))
+            assertEquals(updatedBefore, operationCount("update"))
+        }
+        assertEquals(updatedBefore + 1, operationCount("update"))
+
+        transaction.executeWithoutResult {
+            monitoredServiceService.delete(created.id)
+            assertEquals(deletedBefore, operationCount("delete"))
+        }
+        assertEquals(deletedBefore + 1, operationCount("delete"))
+        assertTrue(serviceRepository.findById(created.id).isEmpty)
+    }
+
+    @Test
+    fun `rolled back service creation does not increment its counter`() {
+        val before = operationCount("create")
+
+        TransactionTemplate(transactionManager).executeWithoutResult { transaction ->
+            monitoredServiceService.create(CreateMonitoredServiceRequest(
+                name = "Rolled back", url = "https://rollback.example/health"
+            ))
+            assertEquals(before, operationCount("create"))
+            transaction.setRollbackOnly()
+        }
+
+        assertEquals(before, operationCount("create"))
+        assertEquals(0L, serviceRepository.count())
+    }
+
+    @Test
+    fun `rejected duplicate creation does not increment its counter`() {
+        val existing = createService()
+        val before = operationCount("create")
+
+        assertFailsWith<DuplicateMonitoredServiceException> {
+            monitoredServiceService.create(CreateMonitoredServiceRequest(
+                name = existing.name, url = existing.url
+            ))
+        }
+
+        assertEquals(before, operationCount("create"))
+        assertEquals(1L, serviceRepository.count())
+    }
+
+    @Test
+    fun `missing and rolled back incident resolutions do not increment the counter`() {
+        val service = createService()
+        val serviceId = requireNotNull(service.id)
+        val before = counter("service.monitor.incidents.resolved")
+
+        incidentService.resolve(serviceId, now)
+        assertEquals(before, counter("service.monitor.incidents.resolved"))
+
+        openIncident(service)
+        TransactionTemplate(transactionManager).executeWithoutResult { transaction ->
+            incidentService.resolve(serviceId, now)
+            assertEquals(before, counter("service.monitor.incidents.resolved"))
+            transaction.setRollbackOnly()
+        }
+
+        assertNull(incidentRepository.findAll().single().resolvedAt)
+        assertEquals(before, counter("service.monitor.incidents.resolved"))
     }
 
     @Test
@@ -448,6 +548,11 @@ class MonitoringServiceIntegrationTests {
         assertEquals(0L, checkRepository.count())
         verifyNoInteractions(incidentService)
     }
+
+    private fun counter(name: String) = registry.get(name).counter().count()
+
+    private fun operationCount(operation: String) = registry.get("service.monitor.service.operations")
+        .tag("operation", operation).counter().count()
 
     private fun anyService(): MonitoredServiceEntity =
         any(MonitoredServiceEntity::class.java) ?: MonitoredServiceEntity()

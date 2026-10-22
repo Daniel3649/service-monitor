@@ -5,6 +5,8 @@ import com.example.servicemonitor.dto.request.UpdateMonitoredServiceRequest
 import com.example.servicemonitor.entity.MonitoredServiceEntity
 import com.example.servicemonitor.entity.ServiceStatus
 import com.example.servicemonitor.exception.DuplicateMonitoredServiceException
+import com.example.servicemonitor.metrics.ServiceOperation
+import com.example.servicemonitor.metrics.ServiceOperationCompleted
 import com.example.servicemonitor.repository.MonitoredServiceRepository
 import jakarta.validation.ConstraintViolationException
 import org.hibernate.exception.ConstraintViolationException as DatabaseConstraintViolationException
@@ -24,6 +26,9 @@ import org.springframework.boot.autoconfigure.jackson.JacksonAutoConfiguration
 import org.springframework.boot.autoconfigure.validation.ValidationAutoConfiguration
 import org.springframework.boot.test.context.runner.ApplicationContextRunner
 import org.springframework.dao.DataIntegrityViolationException
+import org.springframework.context.ApplicationEvent
+import org.springframework.context.ApplicationListener
+import org.springframework.context.PayloadApplicationEvent
 import java.sql.SQLException
 import java.time.Instant
 import java.util.UUID
@@ -36,10 +41,20 @@ import kotlin.test.assertTrue
 
 class MonitoredServiceServiceTests {
     private val repository = mock(MonitoredServiceRepository::class.java)
+    private val completedOperations = mutableListOf<ServiceOperation>()
     private val runner = ApplicationContextRunner()
         .withConfiguration(AutoConfigurations.of(JacksonAutoConfiguration::class.java, ValidationAutoConfiguration::class.java))
         .withUserConfiguration(MonitoredServiceService::class.java)
         .withBean(MonitoredServiceRepository::class.java, { repository })
+        .withInitializer { context ->
+            context.addApplicationListener(ApplicationListener<ApplicationEvent> { event ->
+                if (event is PayloadApplicationEvent<*>) {
+                    (event.payload as? ServiceOperationCompleted)?.let {
+                        completedOperations.add(it.operation)
+                    }
+                }
+            })
+        }
 
     @Test
     fun `create persists custom settings and initializes monitoring state`() = withService { service ->
@@ -69,6 +84,7 @@ class MonitoredServiceServiceTests {
         assertTrue(!saved.updatedAt.isBefore(saved.createdAt))
         assertEquals(7L, response.id)
         assertEquals(saved.nextCheckAt, response.nextCheckAt)
+        assertEquals(listOf(ServiceOperation.CREATE), completedOperations)
     }
 
     @Test
@@ -108,6 +124,7 @@ class MonitoredServiceServiceTests {
         verify(repository).existsByUrlAndIdNot("https://example.org/health", 7)
         verify(repository, never()).existsByName("API v2")
         verify(repository, never()).existsByUrl("https://example.org/health")
+        assertEquals(listOf(ServiceOperation.UPDATE), completedOperations)
     }
 
     @Test
@@ -125,6 +142,7 @@ class MonitoredServiceServiceTests {
         assertEquals("https://example.com", existing.url)
         assertEquals(previousUpdatedAt, existing.updatedAt)
         verify(repository, never()).saveAndFlush(any(MonitoredServiceEntity::class.java))
+        assertTrue(completedOperations.isEmpty())
     }
 
     @ParameterizedTest
@@ -135,6 +153,7 @@ class MonitoredServiceServiceTests {
         assertFailsWith<ConstraintViolationException> { service.create(create) }
         assertFailsWith<ConstraintViolationException> { service.update(7, update) }
         verifyNoInteractions(repository)
+        assertTrue(completedOperations.isEmpty())
     }
 
     @Test
@@ -151,6 +170,7 @@ class MonitoredServiceServiceTests {
         assertSame(exception, thrown)
         verify(repository).existsByName("API")
         verify(repository).existsByUrl("https://example.com")
+        assertTrue(completedOperations.isEmpty())
     }
 
     private fun withService(assertions: (MonitoredServiceService) -> Unit) {

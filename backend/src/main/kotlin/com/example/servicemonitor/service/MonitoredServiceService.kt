@@ -7,10 +7,13 @@ import com.example.servicemonitor.dto.response.ServiceListItem
 import com.example.servicemonitor.entity.MonitoredServiceEntity
 import com.example.servicemonitor.exception.DuplicateMonitoredServiceException
 import com.example.servicemonitor.exception.MonitoredServiceNotFoundException
+import com.example.servicemonitor.metrics.ServiceOperation
+import com.example.servicemonitor.metrics.ServiceOperationCompleted
 import com.example.servicemonitor.repository.MonitoredServicePersistenceErrors
 import com.example.servicemonitor.repository.MonitoredServiceRepository
 import com.fasterxml.jackson.databind.ObjectMapper
 import jakarta.validation.Valid
+import org.springframework.context.ApplicationEventPublisher
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -21,7 +24,8 @@ import java.time.Instant
 @Validated
 class MonitoredServiceService(
     private val repository: MonitoredServiceRepository,
-    private val objectMapper: ObjectMapper
+    private val objectMapper: ObjectMapper,
+    private val events: ApplicationEventPublisher
 ) {
     @Transactional(readOnly = true)
     fun findAllByOrderByNameAsc(): List<ServiceListItem> {
@@ -50,7 +54,10 @@ class MonitoredServiceService(
 
         val service = objectMapper.convertValue(normalizedRequest, MonitoredServiceEntity::class.java)
 
-        return save(service)
+        val saved = save(service)
+        events.publishEvent(
+            ServiceOperationCompleted(ServiceOperation.CREATE))
+        return saved
     }
 
     @Transactional
@@ -67,13 +74,21 @@ class MonitoredServiceService(
 
         objectMapper.updateValue(service, normalizedRequest)
         service.updatedAt = Instant.now()
-        return save(service)
+        val saved = save(service)
+        events.publishEvent(
+            ServiceOperationCompleted(ServiceOperation.UPDATE)
+        )
+        return saved
     }
 
     @Transactional
     fun delete(id: Long) {
         val service = findEntityById(id)
         repository.delete(service)
+
+        events.publishEvent(
+            ServiceOperationCompleted(ServiceOperation.DELETE)
+        )
     }
 
     private fun save(service: MonitoredServiceEntity): ServiceDetails {

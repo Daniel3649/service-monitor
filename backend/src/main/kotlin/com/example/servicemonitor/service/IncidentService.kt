@@ -3,8 +3,11 @@ package com.example.servicemonitor.service
 import com.example.servicemonitor.dto.response.IncidentListItem
 import com.example.servicemonitor.entity.IncidentEntity
 import com.example.servicemonitor.entity.MonitoredServiceEntity
+import com.example.servicemonitor.metrics.IncidentOpened
+import com.example.servicemonitor.metrics.IncidentResolved
 import com.example.servicemonitor.repository.IncidentRepository
 import com.fasterxml.jackson.databind.ObjectMapper
+import org.springframework.context.ApplicationEventPublisher
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.Instant
@@ -12,7 +15,8 @@ import java.time.Instant
 @Service
 class IncidentService(
     private val incidentRepository: IncidentRepository,
-    private val objectMapper: ObjectMapper
+    private val objectMapper: ObjectMapper,
+    private val events: ApplicationEventPublisher
 ) {
 
     @Transactional
@@ -20,6 +24,7 @@ class IncidentService(
         val serviceId = requireNotNull(service.id)
         if (incidentRepository.findByServiceIdAndResolvedAtIsNull(serviceId) != null) return
         incidentRepository.save(IncidentEntity(service = service, startedAt = startedAt))
+        events.publishEvent(IncidentOpened())
     }
 
     @Transactional
@@ -27,6 +32,7 @@ class IncidentService(
         val incident = incidentRepository.findByServiceIdAndResolvedAtIsNull(serviceId) ?: return
         incident.resolvedAt = resolvedAt
         incidentRepository.save(incident)
+        events.publishEvent(IncidentResolved())
     }
 
     @Transactional(readOnly = true)

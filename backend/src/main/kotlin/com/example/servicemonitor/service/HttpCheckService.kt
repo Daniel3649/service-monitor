@@ -3,6 +3,7 @@ package com.example.servicemonitor.service
 import com.example.servicemonitor.dto.response.HttpCheckResult
 import com.example.servicemonitor.entity.CheckResultStatus
 import com.example.servicemonitor.entity.MonitoredServiceEntity
+import com.example.servicemonitor.metrics.ServiceMonitorMetrics
 import org.springframework.stereotype.Service
 import java.io.IOException
 import java.net.URI
@@ -16,13 +17,14 @@ import java.util.concurrent.TimeUnit
 
 @Service
 class HttpCheckService(
-    private val httpClient: HttpClient
+    private val httpClient: HttpClient,
+    private val metrics: ServiceMonitorMetrics
 ) {
     fun check(service: MonitoredServiceEntity): HttpCheckResult {
         val checkedAt = Instant.now()
         val startedAt = System.nanoTime()
 
-        return try {
+        val checkResult = try {
             val request = HttpRequest.newBuilder(URI.create(service.url))
                 .timeout(Duration.ofMillis(service.timeoutMs.toLong()))
                 .GET()
@@ -58,6 +60,8 @@ class HttpCheckService(
         } catch (exception: IllegalArgumentException) {
             failure(checkedAt, startedAt, exception.message ?: "Invalid HTTP request")
         }
+        metrics.recordCheck(checkResult)
+        return checkResult
     }
 
     private fun failure(checkedAt: Instant, startedAt: Long, message: String) = HttpCheckResult(

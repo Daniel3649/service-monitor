@@ -5,7 +5,9 @@ import com.example.servicemonitor.dto.response.HttpCheckResult
 import com.example.servicemonitor.entity.CheckResultStatus
 import com.example.servicemonitor.entity.MonitoredServiceEntity
 import com.example.servicemonitor.entity.ServiceStatus
+import com.example.servicemonitor.metrics.ServiceMonitorMetrics
 import com.sun.net.httpserver.HttpServer
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -33,6 +35,8 @@ class HttpCheckServiceTests {
     private lateinit var httpClient: HttpClient
     private lateinit var httpCheckService: HttpCheckService
     private val executor = Executors.newCachedThreadPool()
+    private val registry = SimpleMeterRegistry()
+    private val metrics = ServiceMonitorMetrics(registry)
 
     @BeforeEach
     fun setUp() {
@@ -40,7 +44,7 @@ class HttpCheckServiceTests {
         server.executor = executor
         server.start()
         httpClient = HttpClientConfiguration().httpClient()
-        httpCheckService = HttpCheckService(httpClient)
+        httpCheckService = HttpCheckService(httpClient, metrics)
     }
 
     @AfterEach
@@ -48,6 +52,7 @@ class HttpCheckServiceTests {
         httpClient.shutdownNow()
         server.stop(0)
         executor.shutdownNow()
+        registry.close()
     }
 
     @Test
@@ -73,6 +78,7 @@ class HttpCheckServiceTests {
         assertEquals(ServiceStatus.UNKNOWN, service.status)
         assertNull(service.lastCheckedAt)
         assertEquals(nextCheckAt, service.nextCheckAt)
+        assertRecorded(result)
     }
 
     @Test
@@ -96,6 +102,7 @@ class HttpCheckServiceTests {
         assertEquals(500.toShort(), result.httpStatusCode)
         assertTrue(result.responseTimeMs >= 0)
         assertEquals("Expected HTTP 200, received 500", result.errorMessage)
+        assertRecorded(result)
     }
 
     @Test
@@ -108,6 +115,7 @@ class HttpCheckServiceTests {
         assertEquals(200.toShort(), result.httpStatusCode)
         assertTrue(result.responseTimeMs >= 200)
         assertTrue(assertNotNull(result.errorMessage).contains("exceeded 50 ms"))
+        assertRecorded(result)
     }
 
     @Test
@@ -130,6 +138,7 @@ class HttpCheckServiceTests {
         assertNull(result.httpStatusCode)
         assertTrue(result.responseTimeMs >= 50)
         assertEquals("Request timed out after 100 ms", result.errorMessage)
+        assertRecorded(result)
     }
 
     @Test
@@ -187,6 +196,7 @@ class HttpCheckServiceTests {
         assertNull(result.httpStatusCode)
         assertTrue(result.responseTimeMs >= 0)
         assertTrue(assertNotNull(result.errorMessage).isNotBlank())
+        assertRecorded(result)
     }
 
     @Test
@@ -196,6 +206,7 @@ class HttpCheckServiceTests {
         assertEquals(CheckResultStatus.FAILURE, result.result)
         assertNull(result.httpStatusCode)
         assertNotNull(result.errorMessage)
+        assertRecorded(result)
     }
 
     @Test
@@ -205,11 +216,21 @@ class HttpCheckServiceTests {
             .thenThrow(InterruptedException("Worker is stopping"))
 
         try {
-            assertFailsWith<InterruptedException> { HttpCheckService(client).check(service()) }
+            assertFailsWith<InterruptedException> { HttpCheckService(client, metrics).check(service()) }
             assertTrue(Thread.currentThread().isInterrupted)
+            assertEquals(0L, registry.find("service.monitor.check.duration").timers().sumOf { it.count() })
         } finally {
             Thread.interrupted()
         }
+    }
+
+    private fun assertRecorded(result: HttpCheckResult) {
+        val timer = registry.get("service.monitor.check.duration")
+            .tag("result", result.result.name.lowercase(java.util.Locale.ROOT))
+            .timer()
+        assertEquals(1L, timer.count())
+        assertEquals(result.responseTimeMs.toDouble(), timer.totalTime(TimeUnit.MILLISECONDS), 0.000001)
+        assertEquals(1L, registry.find("service.monitor.check.duration").timers().sumOf { it.count() })
     }
 
     private fun respond(statusCode: Int, delayMs: Long = 0) {
