@@ -11,3 +11,60 @@ server:
       memory: 128Mi
     limits:
       memory: 512Mi
+
+  extraArgs:
+    promscrape.configCheckInterval: 30s
+
+  scrape:
+    extraScrapeConfigs:
+      - job_name: service-monitor-pods
+        scrape_interval: 15s
+        scrape_timeout: 5s
+
+        kubernetes_sd_configs:
+          - role: pod
+            namespaces:
+              names:
+                - service-monitor
+
+        relabel_configs:
+          - action: keep
+            source_labels:
+              - __meta_kubernetes_pod_annotation_prometheus_io_scrape
+            regex: "true"
+
+          - action: drop
+            source_labels:
+              - __meta_kubernetes_pod_container_init
+            regex: "true"
+
+          - action: keep
+            source_labels:
+              - __meta_kubernetes_pod_phase
+            regex: Running
+
+          - action: keep_if_equal
+            source_labels:
+              - __meta_kubernetes_pod_annotation_prometheus_io_port
+              - __meta_kubernetes_pod_container_port_number
+
+          - action: replace
+            source_labels:
+              - __meta_kubernetes_pod_annotation_prometheus_io_path
+            target_label: __metrics_path__
+            regex: (.+)
+
+          - action: replace
+            source_labels:
+              - __meta_kubernetes_namespace
+            target_label: namespace
+
+          - action: replace
+            source_labels:
+              - __meta_kubernetes_pod_name
+            target_label: pod
+
+          - action: replace
+            source_labels:
+              - __meta_kubernetes_pod_label_app
+            target_label: app

@@ -13,6 +13,10 @@ spec:
     metadata:
       labels:
         app: worker
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9400"
+        prometheus.io/path: "/metrics"
     spec:
       terminationGracePeriodSeconds: 45
       containers:
