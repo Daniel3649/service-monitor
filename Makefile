@@ -1,5 +1,5 @@
 .PHONY: deploy deploy-prepare deploy-postgres deploy-app
-.PHONY: k8s-pods k8s-scale app-restart app-port-forward
+.PHONY: k8s-pods k8s-scale restart app-port-forward
 .PHONY: build build-app build-worker build-migrate build-frontend build-deploy
 .PHONY: helm-repos traefik-deploy helm-lint helm-template
 .PHONY: logging-deploy victoria-logs-deploy vector-deploy grafana-deploy logging-pods
@@ -13,6 +13,7 @@ APP_ENV ?= local
 build-deploy:
 	$(MAKE) build
 	$(MAKE) deploy
+	$(MAKE) restart
 
 deploy:
 	$(MAKE) deploy-prepare
