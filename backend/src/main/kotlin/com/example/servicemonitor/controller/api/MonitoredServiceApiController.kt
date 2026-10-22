@@ -43,7 +43,7 @@ class MonitoredServiceApiController(
         logger.atInfo()
             .addKeyValue("event", "service_created")
             .addKeyValue("monitored_service_id", service.id)
-            .log("Monitored service created")
+            .log("Monitored service created: id={}", service.id)
         return ResponseEntity.created(URI.create("/api/services/${service.id}")).body(service)
     }
 
@@ -53,7 +53,7 @@ class MonitoredServiceApiController(
         logger.atInfo()
             .addKeyValue("event", "service_updated")
             .addKeyValue("monitored_service_id", service.id)
-            .log("Monitored service updated")
+            .log("Monitored service updated: id={}", service.id)
         return service
     }
 
@@ -63,7 +63,7 @@ class MonitoredServiceApiController(
         logger.atInfo()
             .addKeyValue("event", "service_deleted")
             .addKeyValue("monitored_service_id", id)
-            .log("Monitored service deleted")
+            .log("Monitored service deleted: id={}", id)
         return ResponseEntity.noContent().build()
     }
 

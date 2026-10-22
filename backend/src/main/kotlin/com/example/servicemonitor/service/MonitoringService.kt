@@ -98,7 +98,12 @@ class MonitoringService(
                 .addKeyValue("monitored_service_id", checkedService.id)
                 .addKeyValue("previous_status", previousStatus.name)
                 .addKeyValue("new_status", newStatus.name)
-                .log("Monitored service status changed")
+                .log(
+                    "Monitored service status changed: id={}, {} -> {}",
+                    checkedService.id,
+                    previousStatus,
+                    newStatus
+                )
         }
     }
 
