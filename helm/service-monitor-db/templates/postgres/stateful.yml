@@ -13,6 +13,12 @@ spec:
     metadata:
       labels:
         app: postgres
+      {{- if .Values.exporter.enabled }}
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: {{ .Values.exporter.port | quote }}
+        prometheus.io/path: "/metrics"
+      {{- end }}
     spec:
       containers:
         - name: postgres
@@ -48,6 +54,39 @@ spec:
           volumeMounts:
             - name: postgres-data
               mountPath: /var/lib/postgresql/data
+        {{- if .Values.exporter.enabled }}
+        - name: postgres-exporter
+          image: "{{ .Values.exporter.image.repository }}:{{ .Values.exporter.image.tag }}"
+
+          args:
+            - "--web.listen-address=:{{ .Values.exporter.port }}"
+            - "--web.telemetry-path=/metrics"
+            - "--log.format=json"
+
+          ports:
+            - name: metrics
+              containerPort: {{ .Values.exporter.port }}
+              protocol: TCP
+
+          env:
+            - name: DATA_SOURCE_URI
+              value: "127.0.0.1:5432/{{ .Values.database.name }}?sslmode=disable"
+
+            - name: DATA_SOURCE_USER
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.exporter.existingSecret }}
+                  key: DATA_SOURCE_USER
+
+            - name: DATA_SOURCE_PASS
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.exporter.existingSecret }}
+                  key: DATA_SOURCE_PASS
+
+          resources:
+            {{- toYaml .Values.exporter.resources | nindent 12 }}
+        {{- end }}
 
   volumeClaimTemplates:
     - metadata:

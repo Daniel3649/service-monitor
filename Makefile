@@ -22,8 +22,11 @@ deploy:
 deploy-prepare:
 	@test -f k8s/backend/shared/database-secrets.yml || \
 		{ printf 'Missing Secret manifest: k8s/backend/shared/database-secrets.yml\n' >&2; exit 1; }
+	@test -f k8s/backend/shared/postgres-exporter-secrets.yml || \
+		{ printf 'Missing Secret manifest: k8s/backend/shared/postgres-exporter-secrets.yml; copy postgres-exporter-secrets.example.yml and set the password\n' >&2; exit 1; }
 	kubectl apply -f k8s/namespace.yml
 	kubectl -n service-monitor apply -f k8s/backend/shared/database-secrets.yml
+	kubectl -n service-monitor apply -f k8s/backend/shared/postgres-exporter-secrets.yml
 
 deploy-postgres:
 	helm upgrade --install service-monitor-db ./helm/service-monitor-db \

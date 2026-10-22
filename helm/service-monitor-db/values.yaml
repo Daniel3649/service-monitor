@@ -8,3 +8,21 @@ database:
 
 persistence:
   size: 1Gi
+
+exporter:
+  enabled: true
+
+  image:
+    repository: quay.io/prometheuscommunity/postgres-exporter
+    tag: "v0.20.1"
+
+  existingSecret: postgres-exporter-secrets
+
+  port: 9187
+
+  resources:
+    requests:
+      cpu: 25m
+      memory: 32Mi
+    limits:
+      memory: 128Mi
