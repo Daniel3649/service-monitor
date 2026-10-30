@@ -1,0 +1,13 @@
+**
+!backend/
+!backend/gradlew
+!backend/gradle/
+!backend/gradle/libs.versions.toml
+!backend/gradle/wrapper/
+!backend/gradle/wrapper/**
+!prober/
+!prober/build.gradle.kts
+!prober/settings.gradle.kts
+!prober/src/
+!prober/src/main/
+!prober/src/main/**

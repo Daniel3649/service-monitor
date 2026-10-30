@@ -29,7 +29,7 @@ build_frontend() {
 
 build_prober() {
   printf 'Building business prober image for version %s...\n' "$app_version"
-  docker build -t "service-monitor-business-prober:$app_version" ./prober
+  docker build -f prober/Dockerfile -t "service-monitor-business-prober:$app_version" .
 }
 
 if [[ $# -gt 1 ]]; then

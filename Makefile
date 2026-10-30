@@ -132,7 +132,7 @@ build-prober:
 	APP_VERSION="$(APP_VERSION)" bash scripts/build.sh prober
 
 prober-test:
-	cd prober && npm test
+	./backend/gradlew -p prober test
 
 slo-test:
 	@test -n "$$SLO_TEST_VM_URL" || \
