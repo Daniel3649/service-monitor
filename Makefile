@@ -171,10 +171,10 @@ grafana-deploy:
 		--wait --timeout "$(HELM_TIMEOUT)"
 
 grafana-dashboard:
-	node monitoring/grafana/build-dashboard.mjs
+	./backend/gradlew -p monitoring/grafana run
 
 grafana-dashboard-test:
-	node --test monitoring/tests/grafana-dashboard.test.mjs
+	./backend/gradlew -p monitoring/grafana test
 
 grafana-integration-test:
 	@test -n "$$GRAFANA_TEST_URL" -a -n "$$GRAFANA_TEST_VM_URL" || \

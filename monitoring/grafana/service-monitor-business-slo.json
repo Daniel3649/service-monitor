@@ -1,1074 +1,980 @@
 {
-  "uid": "service-monitor-business-slo",
-  "title": "Service Monitor · Business SLI / SLO / SLA",
-  "description": "Три бизнес-функции: CRUD, обнаружение отказа и подтверждение восстановления. SLO 99%, SLA 95%, бюджет 3 минуты",
-  "schemaVersion": 41,
-  "version": 1,
-  "editable": false,
-  "tags": [
-    "service-monitor",
-    "business",
-    "sli",
-    "slo",
-    "sla"
-  ],
-  "timezone": "browser",
-  "refresh": "15s",
-  "time": {
-    "from": "now-2h",
-    "to": "now"
-  },
-  "timepicker": {
-    "nowDelay": "30s",
-    "refresh_intervals": [
-      "15s",
-      "30s",
-      "1m",
-      "5m"
-    ]
-  },
-  "templating": {
-    "list": []
-  },
-  "annotations": {
-    "list": []
-  },
-  "links": [],
-  "panels": [
-    {
-      "id": 1,
-      "type": "text",
-      "title": "Service Monitor · бизнес-SLI / SLO / SLA",
-      "gridPos": {
-        "x": 0,
-        "y": 0,
-        "w": 24,
-        "h": 4
-      },
-      "options": {
-        "mode": "markdown",
-        "content": "**SLO:** ≥99% за последние 5 минут. **SLA:** ≥95% хороших минут за скользящий час.\n\nПервые три графика используют бизнес-метрики приложения из предыдущего задания. Следующие три — независимые проверки пробера, на которых основан SLA. До накопления около 65 минут истории статус SLA не определён. Пустой SLI означает отсутствие событий."
-      }
+  "panels" : [ {
+    "id" : 1,
+    "type" : "text",
+    "title" : "Service Monitor · бизнес-SLI / SLO / SLA",
+    "gridPos" : {
+      "x" : 0,
+      "y" : 0,
+      "w" : 24,
+      "h" : 4
     },
-    {
-      "id": 2,
-      "type": "stat",
-      "title": "История часа",
-      "description": "Час оценок и 5 минут для первого окна SLI",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "victoriametrics"
+    "options" : {
+      "content" : "**SLO:** ≥99% за последние 5 минут. **SLA:** ≥95% хороших минут за скользящий час.\n\nПервые три графика используют бизнес-метрики приложения из предыдущего задания. Следующие три — независимые проверки пробера, на которых основан SLA. До накопления около 65 минут истории статус SLA не определён. Пустой SLI означает отсутствие событий.",
+      "mode" : "markdown"
+    }
+  }, {
+    "id" : 2,
+    "type" : "stat",
+    "title" : "История часа",
+    "gridPos" : {
+      "x" : 0,
+      "y" : 4,
+      "w" : 8,
+      "h" : 4
+    },
+    "description" : "Час оценок и 5 минут для первого окна SLI",
+    "datasource" : {
+      "type" : "prometheus",
+      "uid" : "victoriametrics"
+    },
+    "targets" : [ {
+      "expr" : "# Copy this entire query into VictoriaMetrics vmui. Change only the final output name.\n# All SLI values are fractions (0..1); report_sla_pct is a percentage (0..100).\n# Application SLIs and synthetic SLIs use separate, internally consistent populations.\nWITH (\n  ratio(good, total) = (good / total) and (total > 0) and (good >= 0) and (good <= total),\n  pass(value) = (value >= bool 0.99) or on() vector(0),\n  inc(metric_name, app_name) = sum(increase({\n    __name__=metric_name, application=app_name,\n    namespace=\"service-monitor\", job=\"service-monitor-pods\"\n  }[5m])),\n  incident_outcomes(op, result) = sum(increase(service_monitor_incident_operation_outcomes_total{\n    application=\"service-monitor-worker\", namespace=\"service-monitor\", job=\"service-monitor-pods\",\n    operation=op, outcome=~result\n  }[5m])),\n  probe_outcomes(scenarios, results) = sum(increase(service_monitor_business_probe_scenario_outcomes_total{\n    application=\"service-monitor-business-prober\", namespace=\"service-monitor\", job=\"service-monitor-pods\",\n    scenario=~scenarios, outcome=~results\n  }[5m])),\n\n  app_crud_good = inc(\"service_monitor_service_operations_total\", \"service-monitor-app\"),\n  app_crud_bad = inc(\"service_monitor_service_operation_failures_total\", \"service-monitor-app\"),\n  app_crud = ratio(app_crud_good, app_crud_good + app_crud_bad),\n  app_opened = inc(\"service_monitor_incidents_opened_total\", \"service-monitor-worker\"),\n  app_open = ratio(\n    app_opened - incident_outcomes(\"open\", \"late|unobserved\"),\n    app_opened + incident_outcomes(\"open\", \"error\")\n  ),\n  app_resolved = inc(\"service_monitor_incidents_resolved_total\", \"service-monitor-worker\"),\n  app_resolve = ratio(\n    app_resolved - incident_outcomes(\"resolve\", \"late|unobserved\"),\n    app_resolved + incident_outcomes(\"resolve\", \"error\")\n  ),\n\n  probe_crud = ratio(probe_outcomes(\"create|update|delete\", \"on_time\"),\n    probe_outcomes(\"create|update|delete\", \"on_time|timeout|error\")),\n  probe_open = ratio(probe_outcomes(\"incident_open\", \"on_time\"),\n    probe_outcomes(\"incident_open\", \"on_time|timeout|error\")),\n  probe_resolve = ratio(probe_outcomes(\"incident_resolve\", \"on_time\"),\n    probe_outcomes(\"incident_resolve\", \"on_time|timeout|error\")),\n  probe_api_total = inc(\"service_monitor_business_probe_api_checks_total\", \"service-monitor-business-prober\"),\n  probe_api = ratio(\n    sum(increase(service_monitor_business_probe_api_checks_total{\n      application=\"service-monitor-business-prober\", namespace=\"service-monitor\", job=\"service-monitor-pods\",\n      outcome=\"on_time\"\n    }[5m])), probe_api_total\n  ),\n\n  probe_up = (max(default_rollup(up{\n    namespace=\"service-monitor\", job=\"service-monitor-pods\", app=\"business-prober\"\n  }[60s])) == bool 1) or on() vector(0),\n  api_fresh = ((time() - max(default_rollup(service_monitor_business_probe_api_last_finished_timestamp_seconds{\n    application=\"service-monitor-business-prober\", namespace=\"service-monitor\", job=\"service-monitor-pods\"\n  }[60s]))) <= bool 60) or on() vector(0),\n  scenarios_fresh = (sum((time() - max by (scenario) (\n    default_rollup(service_monitor_business_probe_scenario_last_finished_timestamp_seconds{\n      application=\"service-monitor-business-prober\", namespace=\"service-monitor\", job=\"service-monitor-pods\",\n      scenario=~\"create|update|delete|incident_open|incident_resolve\"\n    }[60s])\n  )) <= bool 180) == bool 5) or on() vector(0),\n\n  good_crud = pass(probe_crud),\n  good_open = pass(probe_open),\n  good_resolve = pass(probe_resolve),\n  coverage = probe_up * api_fresh * scenarios_fresh,\n  good_minute = good_crud * good_open * good_resolve * pass(probe_api) * coverage,\n  report_points = count_over_time(good_minute[1h:1m]),\n  good_points = sum_over_time(good_minute[1h:1m]),\n  bad_points = report_points - good_points,\n  report_sla_pct = 100 * good_points / report_points,\n  report_ready = ((time() - min(tfirst_over_time(up{\n    namespace=\"service-monitor\", job=\"service-monitor-pods\", app=\"business-prober\"\n  }[65m]))) >= bool 3885) or on() vector(0),\n  sla_met = (report_sla_pct >= bool 95) and (report_ready == 1),\n  budget_remaining_minutes = (0.05 * report_points - bad_points) and (report_ready == 1),\n  budget_remaining_pct = 100 * budget_remaining_minutes / (0.05 * report_points)\n)\n# Output: app_crud, app_open, app_resolve, probe_crud, probe_open, probe_resolve,\n# probe_api, coverage, good_minute, report_sla_pct, report_ready, sla_met,\n# report_points, bad_points, budget_remaining_minutes, budget_remaining_pct\nreport_ready\n",
+      "legendFormat" : "История часа",
+      "refId" : "A",
+      "datasource" : {
+        "type" : "prometheus",
+        "uid" : "victoriametrics"
       },
-      "gridPos": {
-        "x": 0,
-        "y": 4,
-        "w": 8,
-        "h": 4
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "victoriametrics"
-          },
-          "editorMode": "code",
-          "expr": "# Copy this entire query into VictoriaMetrics vmui. Change only the final output name.\n# All SLI values are fractions (0..1); report_sla_pct is a percentage (0..100).\n# Application SLIs and synthetic SLIs use separate, internally consistent populations.\nWITH (\n  ratio(good, total) = (good / total) and (total > 0) and (good >= 0) and (good <= total),\n  pass(value) = (value >= bool 0.99) or on() vector(0),\n  inc(metric_name, app_name) = sum(increase({\n    __name__=metric_name, application=app_name,\n    namespace=\"service-monitor\", job=\"service-monitor-pods\"\n  }[5m])),\n  incident_outcomes(op, result) = sum(increase(service_monitor_incident_operation_outcomes_total{\n    application=\"service-monitor-worker\", namespace=\"service-monitor\", job=\"service-monitor-pods\",\n    operation=op, outcome=~result\n  }[5m])),\n  probe_outcomes(scenarios, results) = sum(increase(service_monitor_business_probe_scenario_outcomes_total{\n    application=\"service-monitor-business-prober\", namespace=\"service-monitor\", job=\"service-monitor-pods\",\n    scenario=~scenarios, outcome=~results\n  }[5m])),\n\n  app_crud_good = inc(\"service_monitor_service_operations_total\", \"service-monitor-app\"),\n  app_crud_bad = inc(\"service_monitor_service_operation_failures_total\", \"service-monitor-app\"),\n  app_crud = ratio(app_crud_good, app_crud_good + app_crud_bad),\n  app_opened = inc(\"service_monitor_incidents_opened_total\", \"service-monitor-worker\"),\n  app_open = ratio(\n    app_opened - incident_outcomes(\"open\", \"late|unobserved\"),\n    app_opened + incident_outcomes(\"open\", \"error\")\n  ),\n  app_resolved = inc(\"service_monitor_incidents_resolved_total\", \"service-monitor-worker\"),\n  app_resolve = ratio(\n    app_resolved - incident_outcomes(\"resolve\", \"late|unobserved\"),\n    app_resolved + incident_outcomes(\"resolve\", \"error\")\n  ),\n\n  probe_crud = ratio(probe_outcomes(\"create|update|delete\", \"on_time\"),\n    probe_outcomes(\"create|update|delete\", \"on_time|timeout|error\")),\n  probe_open = ratio(probe_outcomes(\"incident_open\", \"on_time\"),\n    probe_outcomes(\"incident_open\", \"on_time|timeout|error\")),\n  probe_resolve = ratio(probe_outcomes(\"incident_resolve\", \"on_time\"),\n    probe_outcomes(\"incident_resolve\", \"on_time|timeout|error\")),\n  probe_api_total = inc(\"service_monitor_business_probe_api_checks_total\", \"service-monitor-business-prober\"),\n  probe_api = ratio(\n    sum(increase(service_monitor_business_probe_api_checks_total{\n      application=\"service-monitor-business-prober\", namespace=\"service-monitor\", job=\"service-monitor-pods\",\n      outcome=\"on_time\"\n    }[5m])), probe_api_total\n  ),\n\n  probe_up = (max(default_rollup(up{\n    namespace=\"service-monitor\", job=\"service-monitor-pods\", app=\"business-prober\"\n  }[60s])) == bool 1) or on() vector(0),\n  api_fresh = ((time() - max(default_rollup(service_monitor_business_probe_api_last_finished_timestamp_seconds{\n    application=\"service-monitor-business-prober\", namespace=\"service-monitor\", job=\"service-monitor-pods\"\n  }[60s]))) <= bool 60) or on() vector(0),\n  scenarios_fresh = (sum((time() - max by (scenario) (\n    default_rollup(service_monitor_business_probe_scenario_last_finished_timestamp_seconds{\n      application=\"service-monitor-business-prober\", namespace=\"service-monitor\", job=\"service-monitor-pods\",\n      scenario=~\"create|update|delete|incident_open|incident_resolve\"\n    }[60s])\n  )) <= bool 180) == bool 5) or on() vector(0),\n\n  good_crud = pass(probe_crud),\n  good_open = pass(probe_open),\n  good_resolve = pass(probe_resolve),\n  coverage = probe_up * api_fresh * scenarios_fresh,\n  good_minute = good_crud * good_open * good_resolve * pass(probe_api) * coverage,\n  report_points = count_over_time(good_minute[1h:1m]),\n  good_points = sum_over_time(good_minute[1h:1m]),\n  bad_points = report_points - good_points,\n  report_sla_pct = 100 * good_points / report_points,\n  report_ready = ((time() - min(tfirst_over_time(up{\n    namespace=\"service-monitor\", job=\"service-monitor-pods\", app=\"business-prober\"\n  }[65m]))) >= bool 3885) or on() vector(0),\n  sla_met = (report_sla_pct >= bool 95) and (report_ready == 1),\n  budget_remaining_minutes = (0.05 * report_points - bad_points) and (report_ready == 1),\n  budget_remaining_pct = 100 * budget_remaining_minutes / (0.05 * report_points)\n)\n# Output: app_crud, app_open, app_resolve, probe_crud, probe_open, probe_resolve,\n# probe_api, coverage, good_minute, report_sla_pct, report_ready, sla_met,\n# report_points, bad_points, budget_remaining_minutes, budget_remaining_pct\nreport_ready\n",
-          "legendFormat": "История часа",
-          "instant": true,
-          "range": false
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "none",
-          "decimals": 0,
-          "noValue": "Нет данных",
-          "mappings": [
-            {
-              "type": "value",
-              "options": {
-                "0": {
-                  "text": "Накопление истории",
-                  "color": "red",
-                  "index": 0
-                },
-                "1": {
-                  "text": "Полный час",
-                  "color": "green",
-                  "index": 1
-                }
-              }
+      "editorMode" : "code",
+      "instant" : true,
+      "range" : false
+    } ],
+    "fieldConfig" : {
+      "defaults" : {
+        "unit" : "none",
+        "decimals" : 0,
+        "noValue" : "Нет данных",
+        "mappings" : [ {
+          "options" : {
+            "0" : {
+              "text" : "Накопление истории",
+              "color" : "red",
+              "index" : 0
             },
-            {
-              "type": "special",
-              "options": {
-                "match": "null",
-                "result": {
-                  "text": "Нет данных",
-                  "color": "gray",
-                  "index": 2
-                }
-              }
+            "1" : {
+              "text" : "Полный час",
+              "color" : "green",
+              "index" : 1
             }
-          ]
-        },
-        "overrides": []
-      },
-      "options": {
-        "colorMode": "value",
-        "graphMode": "none",
-        "justifyMode": "auto",
-        "orientation": "horizontal",
-        "textMode": "auto",
-        "reduceOptions": {
-          "values": false,
-          "calcs": [
-            "last"
-          ],
-          "fields": ""
-        }
-      }
-    },
-    {
-      "id": 3,
-      "type": "stat",
-      "title": "Данные пробера",
-      "description": "Проверяются scrape, независимые чтения API и свежесть всех пяти бизнес-сценариев",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "victoriametrics"
-      },
-      "gridPos": {
-        "x": 8,
-        "y": 4,
-        "w": 8,
-        "h": 4
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "victoriametrics"
           },
-          "editorMode": "code",
-          "expr": "# Copy this entire query into VictoriaMetrics vmui. Change only the final output name.\n# All SLI values are fractions (0..1); report_sla_pct is a percentage (0..100).\n# Application SLIs and synthetic SLIs use separate, internally consistent populations.\nWITH (\n  ratio(good, total) = (good / total) and (total > 0) and (good >= 0) and (good <= total),\n  pass(value) = (value >= bool 0.99) or on() vector(0),\n  inc(metric_name, app_name) = sum(increase({\n    __name__=metric_name, application=app_name,\n    namespace=\"service-monitor\", job=\"service-monitor-pods\"\n  }[5m])),\n  incident_outcomes(op, result) = sum(increase(service_monitor_incident_operation_outcomes_total{\n    application=\"service-monitor-worker\", namespace=\"service-monitor\", job=\"service-monitor-pods\",\n    operation=op, outcome=~result\n  }[5m])),\n  probe_outcomes(scenarios, results) = sum(increase(service_monitor_business_probe_scenario_outcomes_total{\n    application=\"service-monitor-business-prober\", namespace=\"service-monitor\", job=\"service-monitor-pods\",\n    scenario=~scenarios, outcome=~results\n  }[5m])),\n\n  app_crud_good = inc(\"service_monitor_service_operations_total\", \"service-monitor-app\"),\n  app_crud_bad = inc(\"service_monitor_service_operation_failures_total\", \"service-monitor-app\"),\n  app_crud = ratio(app_crud_good, app_crud_good + app_crud_bad),\n  app_opened = inc(\"service_monitor_incidents_opened_total\", \"service-monitor-worker\"),\n  app_open = ratio(\n    app_opened - incident_outcomes(\"open\", \"late|unobserved\"),\n    app_opened + incident_outcomes(\"open\", \"error\")\n  ),\n  app_resolved = inc(\"service_monitor_incidents_resolved_total\", \"service-monitor-worker\"),\n  app_resolve = ratio(\n    app_resolved - incident_outcomes(\"resolve\", \"late|unobserved\"),\n    app_resolved + incident_outcomes(\"resolve\", \"error\")\n  ),\n\n  probe_crud = ratio(probe_outcomes(\"create|update|delete\", \"on_time\"),\n    probe_outcomes(\"create|update|delete\", \"on_time|timeout|error\")),\n  probe_open = ratio(probe_outcomes(\"incident_open\", \"on_time\"),\n    probe_outcomes(\"incident_open\", \"on_time|timeout|error\")),\n  probe_resolve = ratio(probe_outcomes(\"incident_resolve\", \"on_time\"),\n    probe_outcomes(\"incident_resolve\", \"on_time|timeout|error\")),\n  probe_api_total = inc(\"service_monitor_business_probe_api_checks_total\", \"service-monitor-business-prober\"),\n  probe_api = ratio(\n    sum(increase(service_monitor_business_probe_api_checks_total{\n      application=\"service-monitor-business-prober\", namespace=\"service-monitor\", job=\"service-monitor-pods\",\n      outcome=\"on_time\"\n    }[5m])), probe_api_total\n  ),\n\n  probe_up = (max(default_rollup(up{\n    namespace=\"service-monitor\", job=\"service-monitor-pods\", app=\"business-prober\"\n  }[60s])) == bool 1) or on() vector(0),\n  api_fresh = ((time() - max(default_rollup(service_monitor_business_probe_api_last_finished_timestamp_seconds{\n    application=\"service-monitor-business-prober\", namespace=\"service-monitor\", job=\"service-monitor-pods\"\n  }[60s]))) <= bool 60) or on() vector(0),\n  scenarios_fresh = (sum((time() - max by (scenario) (\n    default_rollup(service_monitor_business_probe_scenario_last_finished_timestamp_seconds{\n      application=\"service-monitor-business-prober\", namespace=\"service-monitor\", job=\"service-monitor-pods\",\n      scenario=~\"create|update|delete|incident_open|incident_resolve\"\n    }[60s])\n  )) <= bool 180) == bool 5) or on() vector(0),\n\n  good_crud = pass(probe_crud),\n  good_open = pass(probe_open),\n  good_resolve = pass(probe_resolve),\n  coverage = probe_up * api_fresh * scenarios_fresh,\n  good_minute = good_crud * good_open * good_resolve * pass(probe_api) * coverage,\n  report_points = count_over_time(good_minute[1h:1m]),\n  good_points = sum_over_time(good_minute[1h:1m]),\n  bad_points = report_points - good_points,\n  report_sla_pct = 100 * good_points / report_points,\n  report_ready = ((time() - min(tfirst_over_time(up{\n    namespace=\"service-monitor\", job=\"service-monitor-pods\", app=\"business-prober\"\n  }[65m]))) >= bool 3885) or on() vector(0),\n  sla_met = (report_sla_pct >= bool 95) and (report_ready == 1),\n  budget_remaining_minutes = (0.05 * report_points - bad_points) and (report_ready == 1),\n  budget_remaining_pct = 100 * budget_remaining_minutes / (0.05 * report_points)\n)\n# Output: app_crud, app_open, app_resolve, probe_crud, probe_open, probe_resolve,\n# probe_api, coverage, good_minute, report_sla_pct, report_ready, sla_met,\n# report_points, bad_points, budget_remaining_minutes, budget_remaining_pct\ncoverage\n",
-          "legendFormat": "Данные пробера",
-          "instant": true,
-          "range": false
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "none",
-          "decimals": 0,
-          "noValue": "Нет данных",
-          "mappings": [
-            {
-              "type": "value",
-              "options": {
-                "0": {
-                  "text": "Нет свежих данных",
-                  "color": "red",
-                  "index": 0
-                },
-                "1": {
-                  "text": "Данные свежие",
-                  "color": "green",
-                  "index": 1
-                }
-              }
+          "type" : "value"
+        }, {
+          "options" : {
+            "result" : {
+              "text" : "Нет данных",
+              "color" : "gray",
+              "index" : 2
             },
-            {
-              "type": "special",
-              "options": {
-                "match": "null",
-                "result": {
-                  "text": "Нет данных",
-                  "color": "gray",
-                  "index": 2
-                }
-              }
-            }
-          ]
-        },
-        "overrides": []
+            "match" : "null"
+          },
+          "type" : "special"
+        } ]
       },
-      "options": {
-        "colorMode": "value",
-        "graphMode": "none",
-        "justifyMode": "auto",
-        "orientation": "horizontal",
-        "textMode": "auto",
-        "reduceOptions": {
-          "values": false,
-          "calcs": [
-            "last"
-          ],
-          "fields": ""
-        }
-      }
+      "overrides" : [ ]
     },
-    {
-      "id": 4,
-      "type": "stat",
-      "title": "Статус SLA",
-      "description": "SLA ≥95% хороших минут за час. До полного периода итог не определяется",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "victoriametrics"
-      },
-      "gridPos": {
-        "x": 16,
-        "y": 4,
-        "w": 8,
-        "h": 4
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "victoriametrics"
-          },
-          "editorMode": "code",
-          "expr": "# Copy this entire query into VictoriaMetrics vmui. Change only the final output name.\n# All SLI values are fractions (0..1); report_sla_pct is a percentage (0..100).\n# Application SLIs and synthetic SLIs use separate, internally consistent populations.\nWITH (\n  ratio(good, total) = (good / total) and (total > 0) and (good >= 0) and (good <= total),\n  pass(value) = (value >= bool 0.99) or on() vector(0),\n  inc(metric_name, app_name) = sum(increase({\n    __name__=metric_name, application=app_name,\n    namespace=\"service-monitor\", job=\"service-monitor-pods\"\n  }[5m])),\n  incident_outcomes(op, result) = sum(increase(service_monitor_incident_operation_outcomes_total{\n    application=\"service-monitor-worker\", namespace=\"service-monitor\", job=\"service-monitor-pods\",\n    operation=op, outcome=~result\n  }[5m])),\n  probe_outcomes(scenarios, results) = sum(increase(service_monitor_business_probe_scenario_outcomes_total{\n    application=\"service-monitor-business-prober\", namespace=\"service-monitor\", job=\"service-monitor-pods\",\n    scenario=~scenarios, outcome=~results\n  }[5m])),\n\n  app_crud_good = inc(\"service_monitor_service_operations_total\", \"service-monitor-app\"),\n  app_crud_bad = inc(\"service_monitor_service_operation_failures_total\", \"service-monitor-app\"),\n  app_crud = ratio(app_crud_good, app_crud_good + app_crud_bad),\n  app_opened = inc(\"service_monitor_incidents_opened_total\", \"service-monitor-worker\"),\n  app_open = ratio(\n    app_opened - incident_outcomes(\"open\", \"late|unobserved\"),\n    app_opened + incident_outcomes(\"open\", \"error\")\n  ),\n  app_resolved = inc(\"service_monitor_incidents_resolved_total\", \"service-monitor-worker\"),\n  app_resolve = ratio(\n    app_resolved - incident_outcomes(\"resolve\", \"late|unobserved\"),\n    app_resolved + incident_outcomes(\"resolve\", \"error\")\n  ),\n\n  probe_crud = ratio(probe_outcomes(\"create|update|delete\", \"on_time\"),\n    probe_outcomes(\"create|update|delete\", \"on_time|timeout|error\")),\n  probe_open = ratio(probe_outcomes(\"incident_open\", \"on_time\"),\n    probe_outcomes(\"incident_open\", \"on_time|timeout|error\")),\n  probe_resolve = ratio(probe_outcomes(\"incident_resolve\", \"on_time\"),\n    probe_outcomes(\"incident_resolve\", \"on_time|timeout|error\")),\n  probe_api_total = inc(\"service_monitor_business_probe_api_checks_total\", \"service-monitor-business-prober\"),\n  probe_api = ratio(\n    sum(increase(service_monitor_business_probe_api_checks_total{\n      application=\"service-monitor-business-prober\", namespace=\"service-monitor\", job=\"service-monitor-pods\",\n      outcome=\"on_time\"\n    }[5m])), probe_api_total\n  ),\n\n  probe_up = (max(default_rollup(up{\n    namespace=\"service-monitor\", job=\"service-monitor-pods\", app=\"business-prober\"\n  }[60s])) == bool 1) or on() vector(0),\n  api_fresh = ((time() - max(default_rollup(service_monitor_business_probe_api_last_finished_timestamp_seconds{\n    application=\"service-monitor-business-prober\", namespace=\"service-monitor\", job=\"service-monitor-pods\"\n  }[60s]))) <= bool 60) or on() vector(0),\n  scenarios_fresh = (sum((time() - max by (scenario) (\n    default_rollup(service_monitor_business_probe_scenario_last_finished_timestamp_seconds{\n      application=\"service-monitor-business-prober\", namespace=\"service-monitor\", job=\"service-monitor-pods\",\n      scenario=~\"create|update|delete|incident_open|incident_resolve\"\n    }[60s])\n  )) <= bool 180) == bool 5) or on() vector(0),\n\n  good_crud = pass(probe_crud),\n  good_open = pass(probe_open),\n  good_resolve = pass(probe_resolve),\n  coverage = probe_up * api_fresh * scenarios_fresh,\n  good_minute = good_crud * good_open * good_resolve * pass(probe_api) * coverage,\n  report_points = count_over_time(good_minute[1h:1m]),\n  good_points = sum_over_time(good_minute[1h:1m]),\n  bad_points = report_points - good_points,\n  report_sla_pct = 100 * good_points / report_points,\n  report_ready = ((time() - min(tfirst_over_time(up{\n    namespace=\"service-monitor\", job=\"service-monitor-pods\", app=\"business-prober\"\n  }[65m]))) >= bool 3885) or on() vector(0),\n  sla_met = (report_sla_pct >= bool 95) and (report_ready == 1),\n  budget_remaining_minutes = (0.05 * report_points - bad_points) and (report_ready == 1),\n  budget_remaining_pct = 100 * budget_remaining_minutes / (0.05 * report_points)\n)\n# Output: app_crud, app_open, app_resolve, probe_crud, probe_open, probe_resolve,\n# probe_api, coverage, good_minute, report_sla_pct, report_ready, sla_met,\n# report_points, bad_points, budget_remaining_minutes, budget_remaining_pct\nsla_met\n",
-          "legendFormat": "Статус SLA",
-          "instant": true,
-          "range": false
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "none",
-          "decimals": 0,
-          "noValue": "Нужна история",
-          "mappings": [
-            {
-              "type": "value",
-              "options": {
-                "0": {
-                  "text": "Нарушен",
-                  "color": "red",
-                  "index": 0
-                },
-                "1": {
-                  "text": "Выполнен",
-                  "color": "green",
-                  "index": 1
-                }
-              }
-            },
-            {
-              "type": "special",
-              "options": {
-                "match": "null",
-                "result": {
-                  "text": "Нужна история",
-                  "color": "gray",
-                  "index": 2
-                }
-              }
-            }
-          ]
-        },
-        "overrides": []
-      },
-      "options": {
-        "colorMode": "value",
-        "graphMode": "none",
-        "justifyMode": "auto",
-        "orientation": "horizontal",
-        "textMode": "auto",
-        "reduceOptions": {
-          "values": false,
-          "calcs": [
-            "last"
-          ],
-          "fields": ""
-        }
-      }
-    },
-    {
-      "id": 5,
-      "type": "row",
-      "title": "Бизнес-SLI приложения · метрики из предыдущего задания",
-      "collapsed": false,
-      "panels": [],
-      "gridPos": {
-        "x": 0,
-        "y": 8,
-        "w": 24,
-        "h": 1
-      }
-    },
-    {
-      "id": 6,
-      "type": "timeseries",
-      "title": "Успешные операции с сервисами · SLO ≥99%",
-      "description": "Успехи / (успехи + технические сбои). Ошибки валидации, дубли и отсутствующий сервис исключены",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "victoriametrics"
-      },
-      "gridPos": {
-        "x": 0,
-        "y": 9,
-        "w": 8,
-        "h": 8
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "victoriametrics"
-          },
-          "editorMode": "code",
-          "expr": "# Copy this entire query into VictoriaMetrics vmui. Change only the final output name.\n# All SLI values are fractions (0..1); report_sla_pct is a percentage (0..100).\n# Application SLIs and synthetic SLIs use separate, internally consistent populations.\nWITH (\n  ratio(good, total) = (good / total) and (total > 0) and (good >= 0) and (good <= total),\n  pass(value) = (value >= bool 0.99) or on() vector(0),\n  inc(metric_name, app_name) = sum(increase({\n    __name__=metric_name, application=app_name,\n    namespace=\"service-monitor\", job=\"service-monitor-pods\"\n  }[5m])),\n  incident_outcomes(op, result) = sum(increase(service_monitor_incident_operation_outcomes_total{\n    application=\"service-monitor-worker\", namespace=\"service-monitor\", job=\"service-monitor-pods\",\n    operation=op, outcome=~result\n  }[5m])),\n  probe_outcomes(scenarios, results) = sum(increase(service_monitor_business_probe_scenario_outcomes_total{\n    application=\"service-monitor-business-prober\", namespace=\"service-monitor\", job=\"service-monitor-pods\",\n    scenario=~scenarios, outcome=~results\n  }[5m])),\n\n  app_crud_good = inc(\"service_monitor_service_operations_total\", \"service-monitor-app\"),\n  app_crud_bad = inc(\"service_monitor_service_operation_failures_total\", \"service-monitor-app\"),\n  app_crud = ratio(app_crud_good, app_crud_good + app_crud_bad),\n  app_opened = inc(\"service_monitor_incidents_opened_total\", \"service-monitor-worker\"),\n  app_open = ratio(\n    app_opened - incident_outcomes(\"open\", \"late|unobserved\"),\n    app_opened + incident_outcomes(\"open\", \"error\")\n  ),\n  app_resolved = inc(\"service_monitor_incidents_resolved_total\", \"service-monitor-worker\"),\n  app_resolve = ratio(\n    app_resolved - incident_outcomes(\"resolve\", \"late|unobserved\"),\n    app_resolved + incident_outcomes(\"resolve\", \"error\")\n  ),\n\n  probe_crud = ratio(probe_outcomes(\"create|update|delete\", \"on_time\"),\n    probe_outcomes(\"create|update|delete\", \"on_time|timeout|error\")),\n  probe_open = ratio(probe_outcomes(\"incident_open\", \"on_time\"),\n    probe_outcomes(\"incident_open\", \"on_time|timeout|error\")),\n  probe_resolve = ratio(probe_outcomes(\"incident_resolve\", \"on_time\"),\n    probe_outcomes(\"incident_resolve\", \"on_time|timeout|error\")),\n  probe_api_total = inc(\"service_monitor_business_probe_api_checks_total\", \"service-monitor-business-prober\"),\n  probe_api = ratio(\n    sum(increase(service_monitor_business_probe_api_checks_total{\n      application=\"service-monitor-business-prober\", namespace=\"service-monitor\", job=\"service-monitor-pods\",\n      outcome=\"on_time\"\n    }[5m])), probe_api_total\n  ),\n\n  probe_up = (max(default_rollup(up{\n    namespace=\"service-monitor\", job=\"service-monitor-pods\", app=\"business-prober\"\n  }[60s])) == bool 1) or on() vector(0),\n  api_fresh = ((time() - max(default_rollup(service_monitor_business_probe_api_last_finished_timestamp_seconds{\n    application=\"service-monitor-business-prober\", namespace=\"service-monitor\", job=\"service-monitor-pods\"\n  }[60s]))) <= bool 60) or on() vector(0),\n  scenarios_fresh = (sum((time() - max by (scenario) (\n    default_rollup(service_monitor_business_probe_scenario_last_finished_timestamp_seconds{\n      application=\"service-monitor-business-prober\", namespace=\"service-monitor\", job=\"service-monitor-pods\",\n      scenario=~\"create|update|delete|incident_open|incident_resolve\"\n    }[60s])\n  )) <= bool 180) == bool 5) or on() vector(0),\n\n  good_crud = pass(probe_crud),\n  good_open = pass(probe_open),\n  good_resolve = pass(probe_resolve),\n  coverage = probe_up * api_fresh * scenarios_fresh,\n  good_minute = good_crud * good_open * good_resolve * pass(probe_api) * coverage,\n  report_points = count_over_time(good_minute[1h:1m]),\n  good_points = sum_over_time(good_minute[1h:1m]),\n  bad_points = report_points - good_points,\n  report_sla_pct = 100 * good_points / report_points,\n  report_ready = ((time() - min(tfirst_over_time(up{\n    namespace=\"service-monitor\", job=\"service-monitor-pods\", app=\"business-prober\"\n  }[65m]))) >= bool 3885) or on() vector(0),\n  sla_met = (report_sla_pct >= bool 95) and (report_ready == 1),\n  budget_remaining_minutes = (0.05 * report_points - bad_points) and (report_ready == 1),\n  budget_remaining_pct = 100 * budget_remaining_minutes / (0.05 * report_points)\n)\n# Output: app_crud, app_open, app_resolve, probe_crud, probe_open, probe_resolve,\n# probe_api, coverage, good_minute, report_sla_pct, report_ready, sla_met,\n# report_points, bad_points, budget_remaining_minutes, budget_remaining_pct\n100 * app_crud\n",
-          "legendFormat": "SLI, %",
-          "instant": false,
-          "range": true
-        }
-      ],
-      "maxDataPoints": 1200,
-      "interval": "1m",
-      "fieldConfig": {
-        "defaults": {
-          "unit": "percent",
-          "decimals": 2,
-          "noValue": "Нет данных",
-          "color": {
-            "mode": "palette-classic"
-          },
-          "min": 0,
-          "max": 100,
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "red",
-                "value": null
-              },
-              {
-                "color": "orange",
-                "value": 99
-              }
-            ]
-          },
-          "custom": {
-            "drawStyle": "line",
-            "lineInterpolation": "linear",
-            "lineWidth": 2,
-            "fillOpacity": 8,
-            "showPoints": "never",
-            "spanNulls": false,
-            "axisPlacement": "auto",
-            "thresholdsStyle": {
-              "mode": "dashed"
-            }
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        },
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom",
-          "calcs": []
-        }
-      }
-    },
-    {
-      "id": 7,
-      "type": "timeseries",
-      "title": "Своевременные открытия · SLO ≥99%",
-      "description": "От первой проверки серии FAILURE до commit. Неизвестное начало не считается успехом",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "victoriametrics"
-      },
-      "gridPos": {
-        "x": 8,
-        "y": 9,
-        "w": 8,
-        "h": 8
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "victoriametrics"
-          },
-          "editorMode": "code",
-          "expr": "# Copy this entire query into VictoriaMetrics vmui. Change only the final output name.\n# All SLI values are fractions (0..1); report_sla_pct is a percentage (0..100).\n# Application SLIs and synthetic SLIs use separate, internally consistent populations.\nWITH (\n  ratio(good, total) = (good / total) and (total > 0) and (good >= 0) and (good <= total),\n  pass(value) = (value >= bool 0.99) or on() vector(0),\n  inc(metric_name, app_name) = sum(increase({\n    __name__=metric_name, application=app_name,\n    namespace=\"service-monitor\", job=\"service-monitor-pods\"\n  }[5m])),\n  incident_outcomes(op, result) = sum(increase(service_monitor_incident_operation_outcomes_total{\n    application=\"service-monitor-worker\", namespace=\"service-monitor\", job=\"service-monitor-pods\",\n    operation=op, outcome=~result\n  }[5m])),\n  probe_outcomes(scenarios, results) = sum(increase(service_monitor_business_probe_scenario_outcomes_total{\n    application=\"service-monitor-business-prober\", namespace=\"service-monitor\", job=\"service-monitor-pods\",\n    scenario=~scenarios, outcome=~results\n  }[5m])),\n\n  app_crud_good = inc(\"service_monitor_service_operations_total\", \"service-monitor-app\"),\n  app_crud_bad = inc(\"service_monitor_service_operation_failures_total\", \"service-monitor-app\"),\n  app_crud = ratio(app_crud_good, app_crud_good + app_crud_bad),\n  app_opened = inc(\"service_monitor_incidents_opened_total\", \"service-monitor-worker\"),\n  app_open = ratio(\n    app_opened - incident_outcomes(\"open\", \"late|unobserved\"),\n    app_opened + incident_outcomes(\"open\", \"error\")\n  ),\n  app_resolved = inc(\"service_monitor_incidents_resolved_total\", \"service-monitor-worker\"),\n  app_resolve = ratio(\n    app_resolved - incident_outcomes(\"resolve\", \"late|unobserved\"),\n    app_resolved + incident_outcomes(\"resolve\", \"error\")\n  ),\n\n  probe_crud = ratio(probe_outcomes(\"create|update|delete\", \"on_time\"),\n    probe_outcomes(\"create|update|delete\", \"on_time|timeout|error\")),\n  probe_open = ratio(probe_outcomes(\"incident_open\", \"on_time\"),\n    probe_outcomes(\"incident_open\", \"on_time|timeout|error\")),\n  probe_resolve = ratio(probe_outcomes(\"incident_resolve\", \"on_time\"),\n    probe_outcomes(\"incident_resolve\", \"on_time|timeout|error\")),\n  probe_api_total = inc(\"service_monitor_business_probe_api_checks_total\", \"service-monitor-business-prober\"),\n  probe_api = ratio(\n    sum(increase(service_monitor_business_probe_api_checks_total{\n      application=\"service-monitor-business-prober\", namespace=\"service-monitor\", job=\"service-monitor-pods\",\n      outcome=\"on_time\"\n    }[5m])), probe_api_total\n  ),\n\n  probe_up = (max(default_rollup(up{\n    namespace=\"service-monitor\", job=\"service-monitor-pods\", app=\"business-prober\"\n  }[60s])) == bool 1) or on() vector(0),\n  api_fresh = ((time() - max(default_rollup(service_monitor_business_probe_api_last_finished_timestamp_seconds{\n    application=\"service-monitor-business-prober\", namespace=\"service-monitor\", job=\"service-monitor-pods\"\n  }[60s]))) <= bool 60) or on() vector(0),\n  scenarios_fresh = (sum((time() - max by (scenario) (\n    default_rollup(service_monitor_business_probe_scenario_last_finished_timestamp_seconds{\n      application=\"service-monitor-business-prober\", namespace=\"service-monitor\", job=\"service-monitor-pods\",\n      scenario=~\"create|update|delete|incident_open|incident_resolve\"\n    }[60s])\n  )) <= bool 180) == bool 5) or on() vector(0),\n\n  good_crud = pass(probe_crud),\n  good_open = pass(probe_open),\n  good_resolve = pass(probe_resolve),\n  coverage = probe_up * api_fresh * scenarios_fresh,\n  good_minute = good_crud * good_open * good_resolve * pass(probe_api) * coverage,\n  report_points = count_over_time(good_minute[1h:1m]),\n  good_points = sum_over_time(good_minute[1h:1m]),\n  bad_points = report_points - good_points,\n  report_sla_pct = 100 * good_points / report_points,\n  report_ready = ((time() - min(tfirst_over_time(up{\n    namespace=\"service-monitor\", job=\"service-monitor-pods\", app=\"business-prober\"\n  }[65m]))) >= bool 3885) or on() vector(0),\n  sla_met = (report_sla_pct >= bool 95) and (report_ready == 1),\n  budget_remaining_minutes = (0.05 * report_points - bad_points) and (report_ready == 1),\n  budget_remaining_pct = 100 * budget_remaining_minutes / (0.05 * report_points)\n)\n# Output: app_crud, app_open, app_resolve, probe_crud, probe_open, probe_resolve,\n# probe_api, coverage, good_minute, report_sla_pct, report_ready, sla_met,\n# report_points, bad_points, budget_remaining_minutes, budget_remaining_pct\n100 * app_open\n",
-          "legendFormat": "SLI, %",
-          "instant": false,
-          "range": true
-        }
-      ],
-      "maxDataPoints": 1200,
-      "interval": "1m",
-      "fieldConfig": {
-        "defaults": {
-          "unit": "percent",
-          "decimals": 2,
-          "noValue": "Нет данных",
-          "color": {
-            "mode": "palette-classic"
-          },
-          "min": 0,
-          "max": 100,
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "red",
-                "value": null
-              },
-              {
-                "color": "orange",
-                "value": 99
-              }
-            ]
-          },
-          "custom": {
-            "drawStyle": "line",
-            "lineInterpolation": "linear",
-            "lineWidth": 2,
-            "fillOpacity": 8,
-            "showPoints": "never",
-            "spanNulls": false,
-            "axisPlacement": "auto",
-            "thresholdsStyle": {
-              "mode": "dashed"
-            }
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        },
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom",
-          "calcs": []
-        }
-      }
-    },
-    {
-      "id": 8,
-      "type": "timeseries",
-      "title": "Своевременные закрытия · SLO ≥99%",
-      "description": "От первой проверки серии SUCCESS до commit. not_required исключён",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "victoriametrics"
-      },
-      "gridPos": {
-        "x": 16,
-        "y": 9,
-        "w": 8,
-        "h": 8
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "victoriametrics"
-          },
-          "editorMode": "code",
-          "expr": "# Copy this entire query into VictoriaMetrics vmui. Change only the final output name.\n# All SLI values are fractions (0..1); report_sla_pct is a percentage (0..100).\n# Application SLIs and synthetic SLIs use separate, internally consistent populations.\nWITH (\n  ratio(good, total) = (good / total) and (total > 0) and (good >= 0) and (good <= total),\n  pass(value) = (value >= bool 0.99) or on() vector(0),\n  inc(metric_name, app_name) = sum(increase({\n    __name__=metric_name, application=app_name,\n    namespace=\"service-monitor\", job=\"service-monitor-pods\"\n  }[5m])),\n  incident_outcomes(op, result) = sum(increase(service_monitor_incident_operation_outcomes_total{\n    application=\"service-monitor-worker\", namespace=\"service-monitor\", job=\"service-monitor-pods\",\n    operation=op, outcome=~result\n  }[5m])),\n  probe_outcomes(scenarios, results) = sum(increase(service_monitor_business_probe_scenario_outcomes_total{\n    application=\"service-monitor-business-prober\", namespace=\"service-monitor\", job=\"service-monitor-pods\",\n    scenario=~scenarios, outcome=~results\n  }[5m])),\n\n  app_crud_good = inc(\"service_monitor_service_operations_total\", \"service-monitor-app\"),\n  app_crud_bad = inc(\"service_monitor_service_operation_failures_total\", \"service-monitor-app\"),\n  app_crud = ratio(app_crud_good, app_crud_good + app_crud_bad),\n  app_opened = inc(\"service_monitor_incidents_opened_total\", \"service-monitor-worker\"),\n  app_open = ratio(\n    app_opened - incident_outcomes(\"open\", \"late|unobserved\"),\n    app_opened + incident_outcomes(\"open\", \"error\")\n  ),\n  app_resolved = inc(\"service_monitor_incidents_resolved_total\", \"service-monitor-worker\"),\n  app_resolve = ratio(\n    app_resolved - incident_outcomes(\"resolve\", \"late|unobserved\"),\n    app_resolved + incident_outcomes(\"resolve\", \"error\")\n  ),\n\n  probe_crud = ratio(probe_outcomes(\"create|update|delete\", \"on_time\"),\n    probe_outcomes(\"create|update|delete\", \"on_time|timeout|error\")),\n  probe_open = ratio(probe_outcomes(\"incident_open\", \"on_time\"),\n    probe_outcomes(\"incident_open\", \"on_time|timeout|error\")),\n  probe_resolve = ratio(probe_outcomes(\"incident_resolve\", \"on_time\"),\n    probe_outcomes(\"incident_resolve\", \"on_time|timeout|error\")),\n  probe_api_total = inc(\"service_monitor_business_probe_api_checks_total\", \"service-monitor-business-prober\"),\n  probe_api = ratio(\n    sum(increase(service_monitor_business_probe_api_checks_total{\n      application=\"service-monitor-business-prober\", namespace=\"service-monitor\", job=\"service-monitor-pods\",\n      outcome=\"on_time\"\n    }[5m])), probe_api_total\n  ),\n\n  probe_up = (max(default_rollup(up{\n    namespace=\"service-monitor\", job=\"service-monitor-pods\", app=\"business-prober\"\n  }[60s])) == bool 1) or on() vector(0),\n  api_fresh = ((time() - max(default_rollup(service_monitor_business_probe_api_last_finished_timestamp_seconds{\n    application=\"service-monitor-business-prober\", namespace=\"service-monitor\", job=\"service-monitor-pods\"\n  }[60s]))) <= bool 60) or on() vector(0),\n  scenarios_fresh = (sum((time() - max by (scenario) (\n    default_rollup(service_monitor_business_probe_scenario_last_finished_timestamp_seconds{\n      application=\"service-monitor-business-prober\", namespace=\"service-monitor\", job=\"service-monitor-pods\",\n      scenario=~\"create|update|delete|incident_open|incident_resolve\"\n    }[60s])\n  )) <= bool 180) == bool 5) or on() vector(0),\n\n  good_crud = pass(probe_crud),\n  good_open = pass(probe_open),\n  good_resolve = pass(probe_resolve),\n  coverage = probe_up * api_fresh * scenarios_fresh,\n  good_minute = good_crud * good_open * good_resolve * pass(probe_api) * coverage,\n  report_points = count_over_time(good_minute[1h:1m]),\n  good_points = sum_over_time(good_minute[1h:1m]),\n  bad_points = report_points - good_points,\n  report_sla_pct = 100 * good_points / report_points,\n  report_ready = ((time() - min(tfirst_over_time(up{\n    namespace=\"service-monitor\", job=\"service-monitor-pods\", app=\"business-prober\"\n  }[65m]))) >= bool 3885) or on() vector(0),\n  sla_met = (report_sla_pct >= bool 95) and (report_ready == 1),\n  budget_remaining_minutes = (0.05 * report_points - bad_points) and (report_ready == 1),\n  budget_remaining_pct = 100 * budget_remaining_minutes / (0.05 * report_points)\n)\n# Output: app_crud, app_open, app_resolve, probe_crud, probe_open, probe_resolve,\n# probe_api, coverage, good_minute, report_sla_pct, report_ready, sla_met,\n# report_points, bad_points, budget_remaining_minutes, budget_remaining_pct\n100 * app_resolve\n",
-          "legendFormat": "SLI, %",
-          "instant": false,
-          "range": true
-        }
-      ],
-      "maxDataPoints": 1200,
-      "interval": "1m",
-      "fieldConfig": {
-        "defaults": {
-          "unit": "percent",
-          "decimals": 2,
-          "noValue": "Нет данных",
-          "color": {
-            "mode": "palette-classic"
-          },
-          "min": 0,
-          "max": 100,
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "red",
-                "value": null
-              },
-              {
-                "color": "orange",
-                "value": 99
-              }
-            ]
-          },
-          "custom": {
-            "drawStyle": "line",
-            "lineInterpolation": "linear",
-            "lineWidth": 2,
-            "fillOpacity": 8,
-            "showPoints": "never",
-            "spanNulls": false,
-            "axisPlacement": "auto",
-            "thresholdsStyle": {
-              "mode": "dashed"
-            }
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        },
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom",
-          "calcs": []
-        }
-      }
-    },
-    {
-      "id": 9,
-      "type": "row",
-      "title": "Независимые проверки пробера · основание SLA",
-      "collapsed": false,
-      "panels": [],
-      "gridPos": {
-        "x": 0,
-        "y": 17,
-        "w": 24,
-        "h": 1
-      }
-    },
-    {
-      "id": 10,
-      "type": "timeseries",
-      "title": "CRUD через API · SLO ≥99%",
-      "description": "Создание, изменение и удаление с подтверждающим чтением. Срок каждого сценария — 5 секунд",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "victoriametrics"
-      },
-      "gridPos": {
-        "x": 0,
-        "y": 18,
-        "w": 8,
-        "h": 8
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "victoriametrics"
-          },
-          "editorMode": "code",
-          "expr": "# Copy this entire query into VictoriaMetrics vmui. Change only the final output name.\n# All SLI values are fractions (0..1); report_sla_pct is a percentage (0..100).\n# Application SLIs and synthetic SLIs use separate, internally consistent populations.\nWITH (\n  ratio(good, total) = (good / total) and (total > 0) and (good >= 0) and (good <= total),\n  pass(value) = (value >= bool 0.99) or on() vector(0),\n  inc(metric_name, app_name) = sum(increase({\n    __name__=metric_name, application=app_name,\n    namespace=\"service-monitor\", job=\"service-monitor-pods\"\n  }[5m])),\n  incident_outcomes(op, result) = sum(increase(service_monitor_incident_operation_outcomes_total{\n    application=\"service-monitor-worker\", namespace=\"service-monitor\", job=\"service-monitor-pods\",\n    operation=op, outcome=~result\n  }[5m])),\n  probe_outcomes(scenarios, results) = sum(increase(service_monitor_business_probe_scenario_outcomes_total{\n    application=\"service-monitor-business-prober\", namespace=\"service-monitor\", job=\"service-monitor-pods\",\n    scenario=~scenarios, outcome=~results\n  }[5m])),\n\n  app_crud_good = inc(\"service_monitor_service_operations_total\", \"service-monitor-app\"),\n  app_crud_bad = inc(\"service_monitor_service_operation_failures_total\", \"service-monitor-app\"),\n  app_crud = ratio(app_crud_good, app_crud_good + app_crud_bad),\n  app_opened = inc(\"service_monitor_incidents_opened_total\", \"service-monitor-worker\"),\n  app_open = ratio(\n    app_opened - incident_outcomes(\"open\", \"late|unobserved\"),\n    app_opened + incident_outcomes(\"open\", \"error\")\n  ),\n  app_resolved = inc(\"service_monitor_incidents_resolved_total\", \"service-monitor-worker\"),\n  app_resolve = ratio(\n    app_resolved - incident_outcomes(\"resolve\", \"late|unobserved\"),\n    app_resolved + incident_outcomes(\"resolve\", \"error\")\n  ),\n\n  probe_crud = ratio(probe_outcomes(\"create|update|delete\", \"on_time\"),\n    probe_outcomes(\"create|update|delete\", \"on_time|timeout|error\")),\n  probe_open = ratio(probe_outcomes(\"incident_open\", \"on_time\"),\n    probe_outcomes(\"incident_open\", \"on_time|timeout|error\")),\n  probe_resolve = ratio(probe_outcomes(\"incident_resolve\", \"on_time\"),\n    probe_outcomes(\"incident_resolve\", \"on_time|timeout|error\")),\n  probe_api_total = inc(\"service_monitor_business_probe_api_checks_total\", \"service-monitor-business-prober\"),\n  probe_api = ratio(\n    sum(increase(service_monitor_business_probe_api_checks_total{\n      application=\"service-monitor-business-prober\", namespace=\"service-monitor\", job=\"service-monitor-pods\",\n      outcome=\"on_time\"\n    }[5m])), probe_api_total\n  ),\n\n  probe_up = (max(default_rollup(up{\n    namespace=\"service-monitor\", job=\"service-monitor-pods\", app=\"business-prober\"\n  }[60s])) == bool 1) or on() vector(0),\n  api_fresh = ((time() - max(default_rollup(service_monitor_business_probe_api_last_finished_timestamp_seconds{\n    application=\"service-monitor-business-prober\", namespace=\"service-monitor\", job=\"service-monitor-pods\"\n  }[60s]))) <= bool 60) or on() vector(0),\n  scenarios_fresh = (sum((time() - max by (scenario) (\n    default_rollup(service_monitor_business_probe_scenario_last_finished_timestamp_seconds{\n      application=\"service-monitor-business-prober\", namespace=\"service-monitor\", job=\"service-monitor-pods\",\n      scenario=~\"create|update|delete|incident_open|incident_resolve\"\n    }[60s])\n  )) <= bool 180) == bool 5) or on() vector(0),\n\n  good_crud = pass(probe_crud),\n  good_open = pass(probe_open),\n  good_resolve = pass(probe_resolve),\n  coverage = probe_up * api_fresh * scenarios_fresh,\n  good_minute = good_crud * good_open * good_resolve * pass(probe_api) * coverage,\n  report_points = count_over_time(good_minute[1h:1m]),\n  good_points = sum_over_time(good_minute[1h:1m]),\n  bad_points = report_points - good_points,\n  report_sla_pct = 100 * good_points / report_points,\n  report_ready = ((time() - min(tfirst_over_time(up{\n    namespace=\"service-monitor\", job=\"service-monitor-pods\", app=\"business-prober\"\n  }[65m]))) >= bool 3885) or on() vector(0),\n  sla_met = (report_sla_pct >= bool 95) and (report_ready == 1),\n  budget_remaining_minutes = (0.05 * report_points - bad_points) and (report_ready == 1),\n  budget_remaining_pct = 100 * budget_remaining_minutes / (0.05 * report_points)\n)\n# Output: app_crud, app_open, app_resolve, probe_crud, probe_open, probe_resolve,\n# probe_api, coverage, good_minute, report_sla_pct, report_ready, sla_met,\n# report_points, bad_points, budget_remaining_minutes, budget_remaining_pct\n100 * probe_crud\n",
-          "legendFormat": "SLI, %",
-          "instant": false,
-          "range": true
-        }
-      ],
-      "maxDataPoints": 1200,
-      "interval": "1m",
-      "fieldConfig": {
-        "defaults": {
-          "unit": "percent",
-          "decimals": 2,
-          "noValue": "Нет данных",
-          "color": {
-            "mode": "palette-classic"
-          },
-          "min": 0,
-          "max": 100,
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "red",
-                "value": null
-              },
-              {
-                "color": "orange",
-                "value": 99
-              }
-            ]
-          },
-          "custom": {
-            "drawStyle": "line",
-            "lineInterpolation": "linear",
-            "lineWidth": 2,
-            "fillOpacity": 8,
-            "showPoints": "never",
-            "spanNulls": false,
-            "axisPlacement": "auto",
-            "thresholdsStyle": {
-              "mode": "dashed"
-            }
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        },
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom",
-          "calcs": []
-        }
-      }
-    },
-    {
-      "id": 11,
-      "type": "timeseries",
-      "title": "Открытие инцидента ≤20 с · SLO ≥99%",
-      "description": "От HTTP 503 на тестовом ресурсе до DOWN и открытого инцидента",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "victoriametrics"
-      },
-      "gridPos": {
-        "x": 8,
-        "y": 18,
-        "w": 8,
-        "h": 8
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "victoriametrics"
-          },
-          "editorMode": "code",
-          "expr": "# Copy this entire query into VictoriaMetrics vmui. Change only the final output name.\n# All SLI values are fractions (0..1); report_sla_pct is a percentage (0..100).\n# Application SLIs and synthetic SLIs use separate, internally consistent populations.\nWITH (\n  ratio(good, total) = (good / total) and (total > 0) and (good >= 0) and (good <= total),\n  pass(value) = (value >= bool 0.99) or on() vector(0),\n  inc(metric_name, app_name) = sum(increase({\n    __name__=metric_name, application=app_name,\n    namespace=\"service-monitor\", job=\"service-monitor-pods\"\n  }[5m])),\n  incident_outcomes(op, result) = sum(increase(service_monitor_incident_operation_outcomes_total{\n    application=\"service-monitor-worker\", namespace=\"service-monitor\", job=\"service-monitor-pods\",\n    operation=op, outcome=~result\n  }[5m])),\n  probe_outcomes(scenarios, results) = sum(increase(service_monitor_business_probe_scenario_outcomes_total{\n    application=\"service-monitor-business-prober\", namespace=\"service-monitor\", job=\"service-monitor-pods\",\n    scenario=~scenarios, outcome=~results\n  }[5m])),\n\n  app_crud_good = inc(\"service_monitor_service_operations_total\", \"service-monitor-app\"),\n  app_crud_bad = inc(\"service_monitor_service_operation_failures_total\", \"service-monitor-app\"),\n  app_crud = ratio(app_crud_good, app_crud_good + app_crud_bad),\n  app_opened = inc(\"service_monitor_incidents_opened_total\", \"service-monitor-worker\"),\n  app_open = ratio(\n    app_opened - incident_outcomes(\"open\", \"late|unobserved\"),\n    app_opened + incident_outcomes(\"open\", \"error\")\n  ),\n  app_resolved = inc(\"service_monitor_incidents_resolved_total\", \"service-monitor-worker\"),\n  app_resolve = ratio(\n    app_resolved - incident_outcomes(\"resolve\", \"late|unobserved\"),\n    app_resolved + incident_outcomes(\"resolve\", \"error\")\n  ),\n\n  probe_crud = ratio(probe_outcomes(\"create|update|delete\", \"on_time\"),\n    probe_outcomes(\"create|update|delete\", \"on_time|timeout|error\")),\n  probe_open = ratio(probe_outcomes(\"incident_open\", \"on_time\"),\n    probe_outcomes(\"incident_open\", \"on_time|timeout|error\")),\n  probe_resolve = ratio(probe_outcomes(\"incident_resolve\", \"on_time\"),\n    probe_outcomes(\"incident_resolve\", \"on_time|timeout|error\")),\n  probe_api_total = inc(\"service_monitor_business_probe_api_checks_total\", \"service-monitor-business-prober\"),\n  probe_api = ratio(\n    sum(increase(service_monitor_business_probe_api_checks_total{\n      application=\"service-monitor-business-prober\", namespace=\"service-monitor\", job=\"service-monitor-pods\",\n      outcome=\"on_time\"\n    }[5m])), probe_api_total\n  ),\n\n  probe_up = (max(default_rollup(up{\n    namespace=\"service-monitor\", job=\"service-monitor-pods\", app=\"business-prober\"\n  }[60s])) == bool 1) or on() vector(0),\n  api_fresh = ((time() - max(default_rollup(service_monitor_business_probe_api_last_finished_timestamp_seconds{\n    application=\"service-monitor-business-prober\", namespace=\"service-monitor\", job=\"service-monitor-pods\"\n  }[60s]))) <= bool 60) or on() vector(0),\n  scenarios_fresh = (sum((time() - max by (scenario) (\n    default_rollup(service_monitor_business_probe_scenario_last_finished_timestamp_seconds{\n      application=\"service-monitor-business-prober\", namespace=\"service-monitor\", job=\"service-monitor-pods\",\n      scenario=~\"create|update|delete|incident_open|incident_resolve\"\n    }[60s])\n  )) <= bool 180) == bool 5) or on() vector(0),\n\n  good_crud = pass(probe_crud),\n  good_open = pass(probe_open),\n  good_resolve = pass(probe_resolve),\n  coverage = probe_up * api_fresh * scenarios_fresh,\n  good_minute = good_crud * good_open * good_resolve * pass(probe_api) * coverage,\n  report_points = count_over_time(good_minute[1h:1m]),\n  good_points = sum_over_time(good_minute[1h:1m]),\n  bad_points = report_points - good_points,\n  report_sla_pct = 100 * good_points / report_points,\n  report_ready = ((time() - min(tfirst_over_time(up{\n    namespace=\"service-monitor\", job=\"service-monitor-pods\", app=\"business-prober\"\n  }[65m]))) >= bool 3885) or on() vector(0),\n  sla_met = (report_sla_pct >= bool 95) and (report_ready == 1),\n  budget_remaining_minutes = (0.05 * report_points - bad_points) and (report_ready == 1),\n  budget_remaining_pct = 100 * budget_remaining_minutes / (0.05 * report_points)\n)\n# Output: app_crud, app_open, app_resolve, probe_crud, probe_open, probe_resolve,\n# probe_api, coverage, good_minute, report_sla_pct, report_ready, sla_met,\n# report_points, bad_points, budget_remaining_minutes, budget_remaining_pct\n100 * probe_open\n",
-          "legendFormat": "SLI, %",
-          "instant": false,
-          "range": true
-        }
-      ],
-      "maxDataPoints": 1200,
-      "interval": "1m",
-      "fieldConfig": {
-        "defaults": {
-          "unit": "percent",
-          "decimals": 2,
-          "noValue": "Нет данных",
-          "color": {
-            "mode": "palette-classic"
-          },
-          "min": 0,
-          "max": 100,
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "red",
-                "value": null
-              },
-              {
-                "color": "orange",
-                "value": 99
-              }
-            ]
-          },
-          "custom": {
-            "drawStyle": "line",
-            "lineInterpolation": "linear",
-            "lineWidth": 2,
-            "fillOpacity": 8,
-            "showPoints": "never",
-            "spanNulls": false,
-            "axisPlacement": "auto",
-            "thresholdsStyle": {
-              "mode": "dashed"
-            }
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        },
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom",
-          "calcs": []
-        }
-      }
-    },
-    {
-      "id": 12,
-      "type": "timeseries",
-      "title": "Закрытие инцидента ≤15 с · SLO ≥99%",
-      "description": "От HTTP 200 до UP и закрытия того же инцидента. Позднее завершение сохраняет timeout",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "victoriametrics"
-      },
-      "gridPos": {
-        "x": 16,
-        "y": 18,
-        "w": 8,
-        "h": 8
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "victoriametrics"
-          },
-          "editorMode": "code",
-          "expr": "# Copy this entire query into VictoriaMetrics vmui. Change only the final output name.\n# All SLI values are fractions (0..1); report_sla_pct is a percentage (0..100).\n# Application SLIs and synthetic SLIs use separate, internally consistent populations.\nWITH (\n  ratio(good, total) = (good / total) and (total > 0) and (good >= 0) and (good <= total),\n  pass(value) = (value >= bool 0.99) or on() vector(0),\n  inc(metric_name, app_name) = sum(increase({\n    __name__=metric_name, application=app_name,\n    namespace=\"service-monitor\", job=\"service-monitor-pods\"\n  }[5m])),\n  incident_outcomes(op, result) = sum(increase(service_monitor_incident_operation_outcomes_total{\n    application=\"service-monitor-worker\", namespace=\"service-monitor\", job=\"service-monitor-pods\",\n    operation=op, outcome=~result\n  }[5m])),\n  probe_outcomes(scenarios, results) = sum(increase(service_monitor_business_probe_scenario_outcomes_total{\n    application=\"service-monitor-business-prober\", namespace=\"service-monitor\", job=\"service-monitor-pods\",\n    scenario=~scenarios, outcome=~results\n  }[5m])),\n\n  app_crud_good = inc(\"service_monitor_service_operations_total\", \"service-monitor-app\"),\n  app_crud_bad = inc(\"service_monitor_service_operation_failures_total\", \"service-monitor-app\"),\n  app_crud = ratio(app_crud_good, app_crud_good + app_crud_bad),\n  app_opened = inc(\"service_monitor_incidents_opened_total\", \"service-monitor-worker\"),\n  app_open = ratio(\n    app_opened - incident_outcomes(\"open\", \"late|unobserved\"),\n    app_opened + incident_outcomes(\"open\", \"error\")\n  ),\n  app_resolved = inc(\"service_monitor_incidents_resolved_total\", \"service-monitor-worker\"),\n  app_resolve = ratio(\n    app_resolved - incident_outcomes(\"resolve\", \"late|unobserved\"),\n    app_resolved + incident_outcomes(\"resolve\", \"error\")\n  ),\n\n  probe_crud = ratio(probe_outcomes(\"create|update|delete\", \"on_time\"),\n    probe_outcomes(\"create|update|delete\", \"on_time|timeout|error\")),\n  probe_open = ratio(probe_outcomes(\"incident_open\", \"on_time\"),\n    probe_outcomes(\"incident_open\", \"on_time|timeout|error\")),\n  probe_resolve = ratio(probe_outcomes(\"incident_resolve\", \"on_time\"),\n    probe_outcomes(\"incident_resolve\", \"on_time|timeout|error\")),\n  probe_api_total = inc(\"service_monitor_business_probe_api_checks_total\", \"service-monitor-business-prober\"),\n  probe_api = ratio(\n    sum(increase(service_monitor_business_probe_api_checks_total{\n      application=\"service-monitor-business-prober\", namespace=\"service-monitor\", job=\"service-monitor-pods\",\n      outcome=\"on_time\"\n    }[5m])), probe_api_total\n  ),\n\n  probe_up = (max(default_rollup(up{\n    namespace=\"service-monitor\", job=\"service-monitor-pods\", app=\"business-prober\"\n  }[60s])) == bool 1) or on() vector(0),\n  api_fresh = ((time() - max(default_rollup(service_monitor_business_probe_api_last_finished_timestamp_seconds{\n    application=\"service-monitor-business-prober\", namespace=\"service-monitor\", job=\"service-monitor-pods\"\n  }[60s]))) <= bool 60) or on() vector(0),\n  scenarios_fresh = (sum((time() - max by (scenario) (\n    default_rollup(service_monitor_business_probe_scenario_last_finished_timestamp_seconds{\n      application=\"service-monitor-business-prober\", namespace=\"service-monitor\", job=\"service-monitor-pods\",\n      scenario=~\"create|update|delete|incident_open|incident_resolve\"\n    }[60s])\n  )) <= bool 180) == bool 5) or on() vector(0),\n\n  good_crud = pass(probe_crud),\n  good_open = pass(probe_open),\n  good_resolve = pass(probe_resolve),\n  coverage = probe_up * api_fresh * scenarios_fresh,\n  good_minute = good_crud * good_open * good_resolve * pass(probe_api) * coverage,\n  report_points = count_over_time(good_minute[1h:1m]),\n  good_points = sum_over_time(good_minute[1h:1m]),\n  bad_points = report_points - good_points,\n  report_sla_pct = 100 * good_points / report_points,\n  report_ready = ((time() - min(tfirst_over_time(up{\n    namespace=\"service-monitor\", job=\"service-monitor-pods\", app=\"business-prober\"\n  }[65m]))) >= bool 3885) or on() vector(0),\n  sla_met = (report_sla_pct >= bool 95) and (report_ready == 1),\n  budget_remaining_minutes = (0.05 * report_points - bad_points) and (report_ready == 1),\n  budget_remaining_pct = 100 * budget_remaining_minutes / (0.05 * report_points)\n)\n# Output: app_crud, app_open, app_resolve, probe_crud, probe_open, probe_resolve,\n# probe_api, coverage, good_minute, report_sla_pct, report_ready, sla_met,\n# report_points, bad_points, budget_remaining_minutes, budget_remaining_pct\n100 * probe_resolve\n",
-          "legendFormat": "SLI, %",
-          "instant": false,
-          "range": true
-        }
-      ],
-      "maxDataPoints": 1200,
-      "interval": "1m",
-      "fieldConfig": {
-        "defaults": {
-          "unit": "percent",
-          "decimals": 2,
-          "noValue": "Нет данных",
-          "color": {
-            "mode": "palette-classic"
-          },
-          "min": 0,
-          "max": 100,
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "red",
-                "value": null
-              },
-              {
-                "color": "orange",
-                "value": 99
-              }
-            ]
-          },
-          "custom": {
-            "drawStyle": "line",
-            "lineInterpolation": "linear",
-            "lineWidth": 2,
-            "fillOpacity": 8,
-            "showPoints": "never",
-            "spanNulls": false,
-            "axisPlacement": "auto",
-            "thresholdsStyle": {
-              "mode": "dashed"
-            }
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        },
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom",
-          "calcs": []
-        }
-      }
-    },
-    {
-      "id": 13,
-      "type": "row",
-      "title": "SLA и исходные бизнес-метрики",
-      "collapsed": false,
-      "panels": [],
-      "gridPos": {
-        "x": 0,
-        "y": 26,
-        "w": 24,
-        "h": 1
-      }
-    },
-    {
-      "id": 14,
-      "type": "timeseries",
-      "title": "SLA за час · цель ≥95%",
-      "description": "Доля хороших минут за скользящий час. До полного периода итог не определяется",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "victoriametrics"
-      },
-      "gridPos": {
-        "x": 0,
-        "y": 27,
-        "w": 12,
-        "h": 8
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "victoriametrics"
-          },
-          "editorMode": "code",
-          "expr": "# Copy this entire query into VictoriaMetrics vmui. Change only the final output name.\n# All SLI values are fractions (0..1); report_sla_pct is a percentage (0..100).\n# Application SLIs and synthetic SLIs use separate, internally consistent populations.\nWITH (\n  ratio(good, total) = (good / total) and (total > 0) and (good >= 0) and (good <= total),\n  pass(value) = (value >= bool 0.99) or on() vector(0),\n  inc(metric_name, app_name) = sum(increase({\n    __name__=metric_name, application=app_name,\n    namespace=\"service-monitor\", job=\"service-monitor-pods\"\n  }[5m])),\n  incident_outcomes(op, result) = sum(increase(service_monitor_incident_operation_outcomes_total{\n    application=\"service-monitor-worker\", namespace=\"service-monitor\", job=\"service-monitor-pods\",\n    operation=op, outcome=~result\n  }[5m])),\n  probe_outcomes(scenarios, results) = sum(increase(service_monitor_business_probe_scenario_outcomes_total{\n    application=\"service-monitor-business-prober\", namespace=\"service-monitor\", job=\"service-monitor-pods\",\n    scenario=~scenarios, outcome=~results\n  }[5m])),\n\n  app_crud_good = inc(\"service_monitor_service_operations_total\", \"service-monitor-app\"),\n  app_crud_bad = inc(\"service_monitor_service_operation_failures_total\", \"service-monitor-app\"),\n  app_crud = ratio(app_crud_good, app_crud_good + app_crud_bad),\n  app_opened = inc(\"service_monitor_incidents_opened_total\", \"service-monitor-worker\"),\n  app_open = ratio(\n    app_opened - incident_outcomes(\"open\", \"late|unobserved\"),\n    app_opened + incident_outcomes(\"open\", \"error\")\n  ),\n  app_resolved = inc(\"service_monitor_incidents_resolved_total\", \"service-monitor-worker\"),\n  app_resolve = ratio(\n    app_resolved - incident_outcomes(\"resolve\", \"late|unobserved\"),\n    app_resolved + incident_outcomes(\"resolve\", \"error\")\n  ),\n\n  probe_crud = ratio(probe_outcomes(\"create|update|delete\", \"on_time\"),\n    probe_outcomes(\"create|update|delete\", \"on_time|timeout|error\")),\n  probe_open = ratio(probe_outcomes(\"incident_open\", \"on_time\"),\n    probe_outcomes(\"incident_open\", \"on_time|timeout|error\")),\n  probe_resolve = ratio(probe_outcomes(\"incident_resolve\", \"on_time\"),\n    probe_outcomes(\"incident_resolve\", \"on_time|timeout|error\")),\n  probe_api_total = inc(\"service_monitor_business_probe_api_checks_total\", \"service-monitor-business-prober\"),\n  probe_api = ratio(\n    sum(increase(service_monitor_business_probe_api_checks_total{\n      application=\"service-monitor-business-prober\", namespace=\"service-monitor\", job=\"service-monitor-pods\",\n      outcome=\"on_time\"\n    }[5m])), probe_api_total\n  ),\n\n  probe_up = (max(default_rollup(up{\n    namespace=\"service-monitor\", job=\"service-monitor-pods\", app=\"business-prober\"\n  }[60s])) == bool 1) or on() vector(0),\n  api_fresh = ((time() - max(default_rollup(service_monitor_business_probe_api_last_finished_timestamp_seconds{\n    application=\"service-monitor-business-prober\", namespace=\"service-monitor\", job=\"service-monitor-pods\"\n  }[60s]))) <= bool 60) or on() vector(0),\n  scenarios_fresh = (sum((time() - max by (scenario) (\n    default_rollup(service_monitor_business_probe_scenario_last_finished_timestamp_seconds{\n      application=\"service-monitor-business-prober\", namespace=\"service-monitor\", job=\"service-monitor-pods\",\n      scenario=~\"create|update|delete|incident_open|incident_resolve\"\n    }[60s])\n  )) <= bool 180) == bool 5) or on() vector(0),\n\n  good_crud = pass(probe_crud),\n  good_open = pass(probe_open),\n  good_resolve = pass(probe_resolve),\n  coverage = probe_up * api_fresh * scenarios_fresh,\n  good_minute = good_crud * good_open * good_resolve * pass(probe_api) * coverage,\n  report_points = count_over_time(good_minute[1h:1m]),\n  good_points = sum_over_time(good_minute[1h:1m]),\n  bad_points = report_points - good_points,\n  report_sla_pct = 100 * good_points / report_points,\n  report_ready = ((time() - min(tfirst_over_time(up{\n    namespace=\"service-monitor\", job=\"service-monitor-pods\", app=\"business-prober\"\n  }[65m]))) >= bool 3885) or on() vector(0),\n  sla_met = (report_sla_pct >= bool 95) and (report_ready == 1),\n  budget_remaining_minutes = (0.05 * report_points - bad_points) and (report_ready == 1),\n  budget_remaining_pct = 100 * budget_remaining_minutes / (0.05 * report_points)\n)\n# Output: app_crud, app_open, app_resolve, probe_crud, probe_open, probe_resolve,\n# probe_api, coverage, good_minute, report_sla_pct, report_ready, sla_met,\n# report_points, bad_points, budget_remaining_minutes, budget_remaining_pct\nreport_sla_pct and (report_ready == 1)\n",
-          "legendFormat": "SLA, %",
-          "instant": false,
-          "range": true
-        }
-      ],
-      "maxDataPoints": 1200,
-      "interval": "1m",
-      "fieldConfig": {
-        "defaults": {
-          "unit": "percent",
-          "decimals": 2,
-          "noValue": "Нужна история",
-          "color": {
-            "mode": "palette-classic"
-          },
-          "min": 0,
-          "max": 100,
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "red",
-                "value": null
-              },
-              {
-                "color": "orange",
-                "value": 95
-              }
-            ]
-          },
-          "custom": {
-            "drawStyle": "line",
-            "lineInterpolation": "linear",
-            "lineWidth": 2,
-            "fillOpacity": 8,
-            "showPoints": "never",
-            "spanNulls": false,
-            "axisPlacement": "auto",
-            "thresholdsStyle": {
-              "mode": "dashed"
-            }
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        },
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom",
-          "calcs": []
-        }
-      }
-    },
-    {
-      "id": 15,
-      "type": "timeseries",
-      "title": "Операции с сервисами за 5 минут",
-      "description": "",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "victoriametrics"
-      },
-      "gridPos": {
-        "x": 12,
-        "y": 27,
-        "w": 6,
-        "h": 8
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "victoriametrics"
-          },
-          "editorMode": "code",
-          "expr": "sum by (operation) (increase(service_monitor_service_operations_total{namespace=\"service-monitor\",job=\"service-monitor-pods\",application=\"service-monitor-app\"}[5m]))",
-          "legendFormat": "{{operation}} · успех",
-          "instant": false,
-          "range": true
-        },
-        {
-          "refId": "B",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "victoriametrics"
-          },
-          "editorMode": "code",
-          "expr": "sum by (operation) (increase(service_monitor_service_operation_failures_total{namespace=\"service-monitor\",job=\"service-monitor-pods\",application=\"service-monitor-app\"}[5m]))",
-          "legendFormat": "{{operation}} · сбой",
-          "instant": false,
-          "range": true
-        }
-      ],
-      "maxDataPoints": 1200,
-      "interval": "1m",
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short",
-          "decimals": 0,
-          "noValue": "Нет данных",
-          "color": {
-            "mode": "palette-classic"
-          },
-          "min": 0,
-          "custom": {
-            "drawStyle": "line",
-            "lineInterpolation": "linear",
-            "lineWidth": 2,
-            "fillOpacity": 8,
-            "showPoints": "never",
-            "spanNulls": false,
-            "axisPlacement": "auto",
-            "thresholdsStyle": {
-              "mode": "off"
-            }
-          }
-        },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byRegexp",
-              "options": ".*сбой"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "red"
-                }
-              }
-            ]
-          }
-        ]
-      },
-      "options": {
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        },
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom",
-          "calcs": []
-        }
-      }
-    },
-    {
-      "id": 16,
-      "type": "timeseries",
-      "title": "Инциденты за 5 минут",
-      "description": "",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "victoriametrics"
-      },
-      "gridPos": {
-        "x": 18,
-        "y": 27,
-        "w": 6,
-        "h": 8
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "victoriametrics"
-          },
-          "editorMode": "code",
-          "expr": "sum(increase(service_monitor_incidents_opened_total{namespace=\"service-monitor\",job=\"service-monitor-pods\",application=\"service-monitor-worker\"}[5m]))",
-          "legendFormat": "Открыто",
-          "instant": false,
-          "range": true
-        },
-        {
-          "refId": "B",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "victoriametrics"
-          },
-          "editorMode": "code",
-          "expr": "sum(increase(service_monitor_incidents_resolved_total{namespace=\"service-monitor\",job=\"service-monitor-pods\",application=\"service-monitor-worker\"}[5m]))",
-          "legendFormat": "Закрыто",
-          "instant": false,
-          "range": true
-        }
-      ],
-      "maxDataPoints": 1200,
-      "interval": "1m",
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short",
-          "decimals": 0,
-          "noValue": "Нет данных",
-          "color": {
-            "mode": "palette-classic"
-          },
-          "min": 0,
-          "custom": {
-            "drawStyle": "line",
-            "lineInterpolation": "linear",
-            "lineWidth": 2,
-            "fillOpacity": 8,
-            "showPoints": "never",
-            "spanNulls": false,
-            "axisPlacement": "auto",
-            "thresholdsStyle": {
-              "mode": "off"
-            }
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        },
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom",
-          "calcs": []
-        }
+    "options" : {
+      "colorMode" : "value",
+      "graphMode" : "none",
+      "justifyMode" : "auto",
+      "orientation" : "horizontal",
+      "textMode" : "auto",
+      "reduceOptions" : {
+        "values" : false,
+        "calcs" : [ "last" ],
+        "fields" : ""
       }
     }
-  ]
+  }, {
+    "id" : 3,
+    "type" : "stat",
+    "title" : "Данные пробера",
+    "gridPos" : {
+      "x" : 8,
+      "y" : 4,
+      "w" : 8,
+      "h" : 4
+    },
+    "description" : "Проверяются scrape, независимые чтения API и свежесть всех пяти бизнес-сценариев",
+    "datasource" : {
+      "type" : "prometheus",
+      "uid" : "victoriametrics"
+    },
+    "targets" : [ {
+      "expr" : "# Copy this entire query into VictoriaMetrics vmui. Change only the final output name.\n# All SLI values are fractions (0..1); report_sla_pct is a percentage (0..100).\n# Application SLIs and synthetic SLIs use separate, internally consistent populations.\nWITH (\n  ratio(good, total) = (good / total) and (total > 0) and (good >= 0) and (good <= total),\n  pass(value) = (value >= bool 0.99) or on() vector(0),\n  inc(metric_name, app_name) = sum(increase({\n    __name__=metric_name, application=app_name,\n    namespace=\"service-monitor\", job=\"service-monitor-pods\"\n  }[5m])),\n  incident_outcomes(op, result) = sum(increase(service_monitor_incident_operation_outcomes_total{\n    application=\"service-monitor-worker\", namespace=\"service-monitor\", job=\"service-monitor-pods\",\n    operation=op, outcome=~result\n  }[5m])),\n  probe_outcomes(scenarios, results) = sum(increase(service_monitor_business_probe_scenario_outcomes_total{\n    application=\"service-monitor-business-prober\", namespace=\"service-monitor\", job=\"service-monitor-pods\",\n    scenario=~scenarios, outcome=~results\n  }[5m])),\n\n  app_crud_good = inc(\"service_monitor_service_operations_total\", \"service-monitor-app\"),\n  app_crud_bad = inc(\"service_monitor_service_operation_failures_total\", \"service-monitor-app\"),\n  app_crud = ratio(app_crud_good, app_crud_good + app_crud_bad),\n  app_opened = inc(\"service_monitor_incidents_opened_total\", \"service-monitor-worker\"),\n  app_open = ratio(\n    app_opened - incident_outcomes(\"open\", \"late|unobserved\"),\n    app_opened + incident_outcomes(\"open\", \"error\")\n  ),\n  app_resolved = inc(\"service_monitor_incidents_resolved_total\", \"service-monitor-worker\"),\n  app_resolve = ratio(\n    app_resolved - incident_outcomes(\"resolve\", \"late|unobserved\"),\n    app_resolved + incident_outcomes(\"resolve\", \"error\")\n  ),\n\n  probe_crud = ratio(probe_outcomes(\"create|update|delete\", \"on_time\"),\n    probe_outcomes(\"create|update|delete\", \"on_time|timeout|error\")),\n  probe_open = ratio(probe_outcomes(\"incident_open\", \"on_time\"),\n    probe_outcomes(\"incident_open\", \"on_time|timeout|error\")),\n  probe_resolve = ratio(probe_outcomes(\"incident_resolve\", \"on_time\"),\n    probe_outcomes(\"incident_resolve\", \"on_time|timeout|error\")),\n  probe_api_total = inc(\"service_monitor_business_probe_api_checks_total\", \"service-monitor-business-prober\"),\n  probe_api = ratio(\n    sum(increase(service_monitor_business_probe_api_checks_total{\n      application=\"service-monitor-business-prober\", namespace=\"service-monitor\", job=\"service-monitor-pods\",\n      outcome=\"on_time\"\n    }[5m])), probe_api_total\n  ),\n\n  probe_up = (max(default_rollup(up{\n    namespace=\"service-monitor\", job=\"service-monitor-pods\", app=\"business-prober\"\n  }[60s])) == bool 1) or on() vector(0),\n  api_fresh = ((time() - max(default_rollup(service_monitor_business_probe_api_last_finished_timestamp_seconds{\n    application=\"service-monitor-business-prober\", namespace=\"service-monitor\", job=\"service-monitor-pods\"\n  }[60s]))) <= bool 60) or on() vector(0),\n  scenarios_fresh = (sum((time() - max by (scenario) (\n    default_rollup(service_monitor_business_probe_scenario_last_finished_timestamp_seconds{\n      application=\"service-monitor-business-prober\", namespace=\"service-monitor\", job=\"service-monitor-pods\",\n      scenario=~\"create|update|delete|incident_open|incident_resolve\"\n    }[60s])\n  )) <= bool 180) == bool 5) or on() vector(0),\n\n  good_crud = pass(probe_crud),\n  good_open = pass(probe_open),\n  good_resolve = pass(probe_resolve),\n  coverage = probe_up * api_fresh * scenarios_fresh,\n  good_minute = good_crud * good_open * good_resolve * pass(probe_api) * coverage,\n  report_points = count_over_time(good_minute[1h:1m]),\n  good_points = sum_over_time(good_minute[1h:1m]),\n  bad_points = report_points - good_points,\n  report_sla_pct = 100 * good_points / report_points,\n  report_ready = ((time() - min(tfirst_over_time(up{\n    namespace=\"service-monitor\", job=\"service-monitor-pods\", app=\"business-prober\"\n  }[65m]))) >= bool 3885) or on() vector(0),\n  sla_met = (report_sla_pct >= bool 95) and (report_ready == 1),\n  budget_remaining_minutes = (0.05 * report_points - bad_points) and (report_ready == 1),\n  budget_remaining_pct = 100 * budget_remaining_minutes / (0.05 * report_points)\n)\n# Output: app_crud, app_open, app_resolve, probe_crud, probe_open, probe_resolve,\n# probe_api, coverage, good_minute, report_sla_pct, report_ready, sla_met,\n# report_points, bad_points, budget_remaining_minutes, budget_remaining_pct\ncoverage\n",
+      "legendFormat" : "Данные пробера",
+      "refId" : "A",
+      "datasource" : {
+        "type" : "prometheus",
+        "uid" : "victoriametrics"
+      },
+      "editorMode" : "code",
+      "instant" : true,
+      "range" : false
+    } ],
+    "fieldConfig" : {
+      "defaults" : {
+        "unit" : "none",
+        "decimals" : 0,
+        "noValue" : "Нет данных",
+        "mappings" : [ {
+          "options" : {
+            "0" : {
+              "text" : "Нет свежих данных",
+              "color" : "red",
+              "index" : 0
+            },
+            "1" : {
+              "text" : "Данные свежие",
+              "color" : "green",
+              "index" : 1
+            }
+          },
+          "type" : "value"
+        }, {
+          "options" : {
+            "result" : {
+              "text" : "Нет данных",
+              "color" : "gray",
+              "index" : 2
+            },
+            "match" : "null"
+          },
+          "type" : "special"
+        } ]
+      },
+      "overrides" : [ ]
+    },
+    "options" : {
+      "colorMode" : "value",
+      "graphMode" : "none",
+      "justifyMode" : "auto",
+      "orientation" : "horizontal",
+      "textMode" : "auto",
+      "reduceOptions" : {
+        "values" : false,
+        "calcs" : [ "last" ],
+        "fields" : ""
+      }
+    }
+  }, {
+    "id" : 4,
+    "type" : "stat",
+    "title" : "Статус SLA",
+    "gridPos" : {
+      "x" : 16,
+      "y" : 4,
+      "w" : 8,
+      "h" : 4
+    },
+    "description" : "SLA ≥95% хороших минут за час. До полного периода итог не определяется",
+    "datasource" : {
+      "type" : "prometheus",
+      "uid" : "victoriametrics"
+    },
+    "targets" : [ {
+      "expr" : "# Copy this entire query into VictoriaMetrics vmui. Change only the final output name.\n# All SLI values are fractions (0..1); report_sla_pct is a percentage (0..100).\n# Application SLIs and synthetic SLIs use separate, internally consistent populations.\nWITH (\n  ratio(good, total) = (good / total) and (total > 0) and (good >= 0) and (good <= total),\n  pass(value) = (value >= bool 0.99) or on() vector(0),\n  inc(metric_name, app_name) = sum(increase({\n    __name__=metric_name, application=app_name,\n    namespace=\"service-monitor\", job=\"service-monitor-pods\"\n  }[5m])),\n  incident_outcomes(op, result) = sum(increase(service_monitor_incident_operation_outcomes_total{\n    application=\"service-monitor-worker\", namespace=\"service-monitor\", job=\"service-monitor-pods\",\n    operation=op, outcome=~result\n  }[5m])),\n  probe_outcomes(scenarios, results) = sum(increase(service_monitor_business_probe_scenario_outcomes_total{\n    application=\"service-monitor-business-prober\", namespace=\"service-monitor\", job=\"service-monitor-pods\",\n    scenario=~scenarios, outcome=~results\n  }[5m])),\n\n  app_crud_good = inc(\"service_monitor_service_operations_total\", \"service-monitor-app\"),\n  app_crud_bad = inc(\"service_monitor_service_operation_failures_total\", \"service-monitor-app\"),\n  app_crud = ratio(app_crud_good, app_crud_good + app_crud_bad),\n  app_opened = inc(\"service_monitor_incidents_opened_total\", \"service-monitor-worker\"),\n  app_open = ratio(\n    app_opened - incident_outcomes(\"open\", \"late|unobserved\"),\n    app_opened + incident_outcomes(\"open\", \"error\")\n  ),\n  app_resolved = inc(\"service_monitor_incidents_resolved_total\", \"service-monitor-worker\"),\n  app_resolve = ratio(\n    app_resolved - incident_outcomes(\"resolve\", \"late|unobserved\"),\n    app_resolved + incident_outcomes(\"resolve\", \"error\")\n  ),\n\n  probe_crud = ratio(probe_outcomes(\"create|update|delete\", \"on_time\"),\n    probe_outcomes(\"create|update|delete\", \"on_time|timeout|error\")),\n  probe_open = ratio(probe_outcomes(\"incident_open\", \"on_time\"),\n    probe_outcomes(\"incident_open\", \"on_time|timeout|error\")),\n  probe_resolve = ratio(probe_outcomes(\"incident_resolve\", \"on_time\"),\n    probe_outcomes(\"incident_resolve\", \"on_time|timeout|error\")),\n  probe_api_total = inc(\"service_monitor_business_probe_api_checks_total\", \"service-monitor-business-prober\"),\n  probe_api = ratio(\n    sum(increase(service_monitor_business_probe_api_checks_total{\n      application=\"service-monitor-business-prober\", namespace=\"service-monitor\", job=\"service-monitor-pods\",\n      outcome=\"on_time\"\n    }[5m])), probe_api_total\n  ),\n\n  probe_up = (max(default_rollup(up{\n    namespace=\"service-monitor\", job=\"service-monitor-pods\", app=\"business-prober\"\n  }[60s])) == bool 1) or on() vector(0),\n  api_fresh = ((time() - max(default_rollup(service_monitor_business_probe_api_last_finished_timestamp_seconds{\n    application=\"service-monitor-business-prober\", namespace=\"service-monitor\", job=\"service-monitor-pods\"\n  }[60s]))) <= bool 60) or on() vector(0),\n  scenarios_fresh = (sum((time() - max by (scenario) (\n    default_rollup(service_monitor_business_probe_scenario_last_finished_timestamp_seconds{\n      application=\"service-monitor-business-prober\", namespace=\"service-monitor\", job=\"service-monitor-pods\",\n      scenario=~\"create|update|delete|incident_open|incident_resolve\"\n    }[60s])\n  )) <= bool 180) == bool 5) or on() vector(0),\n\n  good_crud = pass(probe_crud),\n  good_open = pass(probe_open),\n  good_resolve = pass(probe_resolve),\n  coverage = probe_up * api_fresh * scenarios_fresh,\n  good_minute = good_crud * good_open * good_resolve * pass(probe_api) * coverage,\n  report_points = count_over_time(good_minute[1h:1m]),\n  good_points = sum_over_time(good_minute[1h:1m]),\n  bad_points = report_points - good_points,\n  report_sla_pct = 100 * good_points / report_points,\n  report_ready = ((time() - min(tfirst_over_time(up{\n    namespace=\"service-monitor\", job=\"service-monitor-pods\", app=\"business-prober\"\n  }[65m]))) >= bool 3885) or on() vector(0),\n  sla_met = (report_sla_pct >= bool 95) and (report_ready == 1),\n  budget_remaining_minutes = (0.05 * report_points - bad_points) and (report_ready == 1),\n  budget_remaining_pct = 100 * budget_remaining_minutes / (0.05 * report_points)\n)\n# Output: app_crud, app_open, app_resolve, probe_crud, probe_open, probe_resolve,\n# probe_api, coverage, good_minute, report_sla_pct, report_ready, sla_met,\n# report_points, bad_points, budget_remaining_minutes, budget_remaining_pct\nsla_met\n",
+      "legendFormat" : "Статус SLA",
+      "refId" : "A",
+      "datasource" : {
+        "type" : "prometheus",
+        "uid" : "victoriametrics"
+      },
+      "editorMode" : "code",
+      "instant" : true,
+      "range" : false
+    } ],
+    "fieldConfig" : {
+      "defaults" : {
+        "unit" : "none",
+        "decimals" : 0,
+        "noValue" : "Нужна история",
+        "mappings" : [ {
+          "options" : {
+            "0" : {
+              "text" : "Нарушен",
+              "color" : "red",
+              "index" : 0
+            },
+            "1" : {
+              "text" : "Выполнен",
+              "color" : "green",
+              "index" : 1
+            }
+          },
+          "type" : "value"
+        }, {
+          "options" : {
+            "result" : {
+              "text" : "Нужна история",
+              "color" : "gray",
+              "index" : 2
+            },
+            "match" : "null"
+          },
+          "type" : "special"
+        } ]
+      },
+      "overrides" : [ ]
+    },
+    "options" : {
+      "colorMode" : "value",
+      "graphMode" : "none",
+      "justifyMode" : "auto",
+      "orientation" : "horizontal",
+      "textMode" : "auto",
+      "reduceOptions" : {
+        "values" : false,
+        "calcs" : [ "last" ],
+        "fields" : ""
+      }
+    }
+  }, {
+    "id" : 5,
+    "type" : "row",
+    "title" : "Бизнес-SLI приложения · метрики из предыдущего задания",
+    "gridPos" : {
+      "x" : 0,
+      "y" : 8,
+      "w" : 24,
+      "h" : 1
+    },
+    "collapsed" : false,
+    "panels" : [ ]
+  }, {
+    "id" : 6,
+    "type" : "timeseries",
+    "title" : "Успешные операции с сервисами · SLO ≥99%",
+    "gridPos" : {
+      "x" : 0,
+      "y" : 9,
+      "w" : 8,
+      "h" : 8
+    },
+    "description" : "Успехи / (успехи + технические сбои). Ошибки валидации, дубли и отсутствующий сервис исключены",
+    "datasource" : {
+      "type" : "prometheus",
+      "uid" : "victoriametrics"
+    },
+    "targets" : [ {
+      "expr" : "# Copy this entire query into VictoriaMetrics vmui. Change only the final output name.\n# All SLI values are fractions (0..1); report_sla_pct is a percentage (0..100).\n# Application SLIs and synthetic SLIs use separate, internally consistent populations.\nWITH (\n  ratio(good, total) = (good / total) and (total > 0) and (good >= 0) and (good <= total),\n  pass(value) = (value >= bool 0.99) or on() vector(0),\n  inc(metric_name, app_name) = sum(increase({\n    __name__=metric_name, application=app_name,\n    namespace=\"service-monitor\", job=\"service-monitor-pods\"\n  }[5m])),\n  incident_outcomes(op, result) = sum(increase(service_monitor_incident_operation_outcomes_total{\n    application=\"service-monitor-worker\", namespace=\"service-monitor\", job=\"service-monitor-pods\",\n    operation=op, outcome=~result\n  }[5m])),\n  probe_outcomes(scenarios, results) = sum(increase(service_monitor_business_probe_scenario_outcomes_total{\n    application=\"service-monitor-business-prober\", namespace=\"service-monitor\", job=\"service-monitor-pods\",\n    scenario=~scenarios, outcome=~results\n  }[5m])),\n\n  app_crud_good = inc(\"service_monitor_service_operations_total\", \"service-monitor-app\"),\n  app_crud_bad = inc(\"service_monitor_service_operation_failures_total\", \"service-monitor-app\"),\n  app_crud = ratio(app_crud_good, app_crud_good + app_crud_bad),\n  app_opened = inc(\"service_monitor_incidents_opened_total\", \"service-monitor-worker\"),\n  app_open = ratio(\n    app_opened - incident_outcomes(\"open\", \"late|unobserved\"),\n    app_opened + incident_outcomes(\"open\", \"error\")\n  ),\n  app_resolved = inc(\"service_monitor_incidents_resolved_total\", \"service-monitor-worker\"),\n  app_resolve = ratio(\n    app_resolved - incident_outcomes(\"resolve\", \"late|unobserved\"),\n    app_resolved + incident_outcomes(\"resolve\", \"error\")\n  ),\n\n  probe_crud = ratio(probe_outcomes(\"create|update|delete\", \"on_time\"),\n    probe_outcomes(\"create|update|delete\", \"on_time|timeout|error\")),\n  probe_open = ratio(probe_outcomes(\"incident_open\", \"on_time\"),\n    probe_outcomes(\"incident_open\", \"on_time|timeout|error\")),\n  probe_resolve = ratio(probe_outcomes(\"incident_resolve\", \"on_time\"),\n    probe_outcomes(\"incident_resolve\", \"on_time|timeout|error\")),\n  probe_api_total = inc(\"service_monitor_business_probe_api_checks_total\", \"service-monitor-business-prober\"),\n  probe_api = ratio(\n    sum(increase(service_monitor_business_probe_api_checks_total{\n      application=\"service-monitor-business-prober\", namespace=\"service-monitor\", job=\"service-monitor-pods\",\n      outcome=\"on_time\"\n    }[5m])), probe_api_total\n  ),\n\n  probe_up = (max(default_rollup(up{\n    namespace=\"service-monitor\", job=\"service-monitor-pods\", app=\"business-prober\"\n  }[60s])) == bool 1) or on() vector(0),\n  api_fresh = ((time() - max(default_rollup(service_monitor_business_probe_api_last_finished_timestamp_seconds{\n    application=\"service-monitor-business-prober\", namespace=\"service-monitor\", job=\"service-monitor-pods\"\n  }[60s]))) <= bool 60) or on() vector(0),\n  scenarios_fresh = (sum((time() - max by (scenario) (\n    default_rollup(service_monitor_business_probe_scenario_last_finished_timestamp_seconds{\n      application=\"service-monitor-business-prober\", namespace=\"service-monitor\", job=\"service-monitor-pods\",\n      scenario=~\"create|update|delete|incident_open|incident_resolve\"\n    }[60s])\n  )) <= bool 180) == bool 5) or on() vector(0),\n\n  good_crud = pass(probe_crud),\n  good_open = pass(probe_open),\n  good_resolve = pass(probe_resolve),\n  coverage = probe_up * api_fresh * scenarios_fresh,\n  good_minute = good_crud * good_open * good_resolve * pass(probe_api) * coverage,\n  report_points = count_over_time(good_minute[1h:1m]),\n  good_points = sum_over_time(good_minute[1h:1m]),\n  bad_points = report_points - good_points,\n  report_sla_pct = 100 * good_points / report_points,\n  report_ready = ((time() - min(tfirst_over_time(up{\n    namespace=\"service-monitor\", job=\"service-monitor-pods\", app=\"business-prober\"\n  }[65m]))) >= bool 3885) or on() vector(0),\n  sla_met = (report_sla_pct >= bool 95) and (report_ready == 1),\n  budget_remaining_minutes = (0.05 * report_points - bad_points) and (report_ready == 1),\n  budget_remaining_pct = 100 * budget_remaining_minutes / (0.05 * report_points)\n)\n# Output: app_crud, app_open, app_resolve, probe_crud, probe_open, probe_resolve,\n# probe_api, coverage, good_minute, report_sla_pct, report_ready, sla_met,\n# report_points, bad_points, budget_remaining_minutes, budget_remaining_pct\n100 * app_crud\n",
+      "legendFormat" : "SLI, %",
+      "refId" : "A",
+      "datasource" : {
+        "type" : "prometheus",
+        "uid" : "victoriametrics"
+      },
+      "editorMode" : "code",
+      "instant" : false,
+      "range" : true
+    } ],
+    "fieldConfig" : {
+      "defaults" : {
+        "unit" : "percent",
+        "decimals" : 2,
+        "noValue" : "Нет данных",
+        "color" : {
+          "mode" : "palette-classic"
+        },
+        "min" : 0,
+        "max" : 100,
+        "thresholds" : {
+          "steps" : [ {
+            "color" : "red",
+            "value" : null
+          }, {
+            "color" : "orange",
+            "value" : 99
+          } ],
+          "mode" : "absolute"
+        },
+        "custom" : {
+          "thresholdsStyle" : {
+            "mode" : "dashed"
+          },
+          "drawStyle" : "line",
+          "lineInterpolation" : "linear",
+          "lineWidth" : 2,
+          "fillOpacity" : 8,
+          "showPoints" : "never",
+          "spanNulls" : false,
+          "axisPlacement" : "auto"
+        }
+      },
+      "overrides" : [ ]
+    },
+    "options" : {
+      "tooltip" : {
+        "mode" : "multi",
+        "sort" : "desc"
+      },
+      "legend" : {
+        "displayMode" : "list",
+        "placement" : "bottom",
+        "calcs" : [ ]
+      }
+    },
+    "maxDataPoints" : 1200,
+    "interval" : "1m"
+  }, {
+    "id" : 7,
+    "type" : "timeseries",
+    "title" : "Своевременные открытия · SLO ≥99%",
+    "gridPos" : {
+      "x" : 8,
+      "y" : 9,
+      "w" : 8,
+      "h" : 8
+    },
+    "description" : "От первой проверки серии FAILURE до commit. Неизвестное начало не считается успехом",
+    "datasource" : {
+      "type" : "prometheus",
+      "uid" : "victoriametrics"
+    },
+    "targets" : [ {
+      "expr" : "# Copy this entire query into VictoriaMetrics vmui. Change only the final output name.\n# All SLI values are fractions (0..1); report_sla_pct is a percentage (0..100).\n# Application SLIs and synthetic SLIs use separate, internally consistent populations.\nWITH (\n  ratio(good, total) = (good / total) and (total > 0) and (good >= 0) and (good <= total),\n  pass(value) = (value >= bool 0.99) or on() vector(0),\n  inc(metric_name, app_name) = sum(increase({\n    __name__=metric_name, application=app_name,\n    namespace=\"service-monitor\", job=\"service-monitor-pods\"\n  }[5m])),\n  incident_outcomes(op, result) = sum(increase(service_monitor_incident_operation_outcomes_total{\n    application=\"service-monitor-worker\", namespace=\"service-monitor\", job=\"service-monitor-pods\",\n    operation=op, outcome=~result\n  }[5m])),\n  probe_outcomes(scenarios, results) = sum(increase(service_monitor_business_probe_scenario_outcomes_total{\n    application=\"service-monitor-business-prober\", namespace=\"service-monitor\", job=\"service-monitor-pods\",\n    scenario=~scenarios, outcome=~results\n  }[5m])),\n\n  app_crud_good = inc(\"service_monitor_service_operations_total\", \"service-monitor-app\"),\n  app_crud_bad = inc(\"service_monitor_service_operation_failures_total\", \"service-monitor-app\"),\n  app_crud = ratio(app_crud_good, app_crud_good + app_crud_bad),\n  app_opened = inc(\"service_monitor_incidents_opened_total\", \"service-monitor-worker\"),\n  app_open = ratio(\n    app_opened - incident_outcomes(\"open\", \"late|unobserved\"),\n    app_opened + incident_outcomes(\"open\", \"error\")\n  ),\n  app_resolved = inc(\"service_monitor_incidents_resolved_total\", \"service-monitor-worker\"),\n  app_resolve = ratio(\n    app_resolved - incident_outcomes(\"resolve\", \"late|unobserved\"),\n    app_resolved + incident_outcomes(\"resolve\", \"error\")\n  ),\n\n  probe_crud = ratio(probe_outcomes(\"create|update|delete\", \"on_time\"),\n    probe_outcomes(\"create|update|delete\", \"on_time|timeout|error\")),\n  probe_open = ratio(probe_outcomes(\"incident_open\", \"on_time\"),\n    probe_outcomes(\"incident_open\", \"on_time|timeout|error\")),\n  probe_resolve = ratio(probe_outcomes(\"incident_resolve\", \"on_time\"),\n    probe_outcomes(\"incident_resolve\", \"on_time|timeout|error\")),\n  probe_api_total = inc(\"service_monitor_business_probe_api_checks_total\", \"service-monitor-business-prober\"),\n  probe_api = ratio(\n    sum(increase(service_monitor_business_probe_api_checks_total{\n      application=\"service-monitor-business-prober\", namespace=\"service-monitor\", job=\"service-monitor-pods\",\n      outcome=\"on_time\"\n    }[5m])), probe_api_total\n  ),\n\n  probe_up = (max(default_rollup(up{\n    namespace=\"service-monitor\", job=\"service-monitor-pods\", app=\"business-prober\"\n  }[60s])) == bool 1) or on() vector(0),\n  api_fresh = ((time() - max(default_rollup(service_monitor_business_probe_api_last_finished_timestamp_seconds{\n    application=\"service-monitor-business-prober\", namespace=\"service-monitor\", job=\"service-monitor-pods\"\n  }[60s]))) <= bool 60) or on() vector(0),\n  scenarios_fresh = (sum((time() - max by (scenario) (\n    default_rollup(service_monitor_business_probe_scenario_last_finished_timestamp_seconds{\n      application=\"service-monitor-business-prober\", namespace=\"service-monitor\", job=\"service-monitor-pods\",\n      scenario=~\"create|update|delete|incident_open|incident_resolve\"\n    }[60s])\n  )) <= bool 180) == bool 5) or on() vector(0),\n\n  good_crud = pass(probe_crud),\n  good_open = pass(probe_open),\n  good_resolve = pass(probe_resolve),\n  coverage = probe_up * api_fresh * scenarios_fresh,\n  good_minute = good_crud * good_open * good_resolve * pass(probe_api) * coverage,\n  report_points = count_over_time(good_minute[1h:1m]),\n  good_points = sum_over_time(good_minute[1h:1m]),\n  bad_points = report_points - good_points,\n  report_sla_pct = 100 * good_points / report_points,\n  report_ready = ((time() - min(tfirst_over_time(up{\n    namespace=\"service-monitor\", job=\"service-monitor-pods\", app=\"business-prober\"\n  }[65m]))) >= bool 3885) or on() vector(0),\n  sla_met = (report_sla_pct >= bool 95) and (report_ready == 1),\n  budget_remaining_minutes = (0.05 * report_points - bad_points) and (report_ready == 1),\n  budget_remaining_pct = 100 * budget_remaining_minutes / (0.05 * report_points)\n)\n# Output: app_crud, app_open, app_resolve, probe_crud, probe_open, probe_resolve,\n# probe_api, coverage, good_minute, report_sla_pct, report_ready, sla_met,\n# report_points, bad_points, budget_remaining_minutes, budget_remaining_pct\n100 * app_open\n",
+      "legendFormat" : "SLI, %",
+      "refId" : "A",
+      "datasource" : {
+        "type" : "prometheus",
+        "uid" : "victoriametrics"
+      },
+      "editorMode" : "code",
+      "instant" : false,
+      "range" : true
+    } ],
+    "fieldConfig" : {
+      "defaults" : {
+        "unit" : "percent",
+        "decimals" : 2,
+        "noValue" : "Нет данных",
+        "color" : {
+          "mode" : "palette-classic"
+        },
+        "min" : 0,
+        "max" : 100,
+        "thresholds" : {
+          "steps" : [ {
+            "color" : "red",
+            "value" : null
+          }, {
+            "color" : "orange",
+            "value" : 99
+          } ],
+          "mode" : "absolute"
+        },
+        "custom" : {
+          "thresholdsStyle" : {
+            "mode" : "dashed"
+          },
+          "drawStyle" : "line",
+          "lineInterpolation" : "linear",
+          "lineWidth" : 2,
+          "fillOpacity" : 8,
+          "showPoints" : "never",
+          "spanNulls" : false,
+          "axisPlacement" : "auto"
+        }
+      },
+      "overrides" : [ ]
+    },
+    "options" : {
+      "tooltip" : {
+        "mode" : "multi",
+        "sort" : "desc"
+      },
+      "legend" : {
+        "displayMode" : "list",
+        "placement" : "bottom",
+        "calcs" : [ ]
+      }
+    },
+    "maxDataPoints" : 1200,
+    "interval" : "1m"
+  }, {
+    "id" : 8,
+    "type" : "timeseries",
+    "title" : "Своевременные закрытия · SLO ≥99%",
+    "gridPos" : {
+      "x" : 16,
+      "y" : 9,
+      "w" : 8,
+      "h" : 8
+    },
+    "description" : "От первой проверки серии SUCCESS до commit. not_required исключён",
+    "datasource" : {
+      "type" : "prometheus",
+      "uid" : "victoriametrics"
+    },
+    "targets" : [ {
+      "expr" : "# Copy this entire query into VictoriaMetrics vmui. Change only the final output name.\n# All SLI values are fractions (0..1); report_sla_pct is a percentage (0..100).\n# Application SLIs and synthetic SLIs use separate, internally consistent populations.\nWITH (\n  ratio(good, total) = (good / total) and (total > 0) and (good >= 0) and (good <= total),\n  pass(value) = (value >= bool 0.99) or on() vector(0),\n  inc(metric_name, app_name) = sum(increase({\n    __name__=metric_name, application=app_name,\n    namespace=\"service-monitor\", job=\"service-monitor-pods\"\n  }[5m])),\n  incident_outcomes(op, result) = sum(increase(service_monitor_incident_operation_outcomes_total{\n    application=\"service-monitor-worker\", namespace=\"service-monitor\", job=\"service-monitor-pods\",\n    operation=op, outcome=~result\n  }[5m])),\n  probe_outcomes(scenarios, results) = sum(increase(service_monitor_business_probe_scenario_outcomes_total{\n    application=\"service-monitor-business-prober\", namespace=\"service-monitor\", job=\"service-monitor-pods\",\n    scenario=~scenarios, outcome=~results\n  }[5m])),\n\n  app_crud_good = inc(\"service_monitor_service_operations_total\", \"service-monitor-app\"),\n  app_crud_bad = inc(\"service_monitor_service_operation_failures_total\", \"service-monitor-app\"),\n  app_crud = ratio(app_crud_good, app_crud_good + app_crud_bad),\n  app_opened = inc(\"service_monitor_incidents_opened_total\", \"service-monitor-worker\"),\n  app_open = ratio(\n    app_opened - incident_outcomes(\"open\", \"late|unobserved\"),\n    app_opened + incident_outcomes(\"open\", \"error\")\n  ),\n  app_resolved = inc(\"service_monitor_incidents_resolved_total\", \"service-monitor-worker\"),\n  app_resolve = ratio(\n    app_resolved - incident_outcomes(\"resolve\", \"late|unobserved\"),\n    app_resolved + incident_outcomes(\"resolve\", \"error\")\n  ),\n\n  probe_crud = ratio(probe_outcomes(\"create|update|delete\", \"on_time\"),\n    probe_outcomes(\"create|update|delete\", \"on_time|timeout|error\")),\n  probe_open = ratio(probe_outcomes(\"incident_open\", \"on_time\"),\n    probe_outcomes(\"incident_open\", \"on_time|timeout|error\")),\n  probe_resolve = ratio(probe_outcomes(\"incident_resolve\", \"on_time\"),\n    probe_outcomes(\"incident_resolve\", \"on_time|timeout|error\")),\n  probe_api_total = inc(\"service_monitor_business_probe_api_checks_total\", \"service-monitor-business-prober\"),\n  probe_api = ratio(\n    sum(increase(service_monitor_business_probe_api_checks_total{\n      application=\"service-monitor-business-prober\", namespace=\"service-monitor\", job=\"service-monitor-pods\",\n      outcome=\"on_time\"\n    }[5m])), probe_api_total\n  ),\n\n  probe_up = (max(default_rollup(up{\n    namespace=\"service-monitor\", job=\"service-monitor-pods\", app=\"business-prober\"\n  }[60s])) == bool 1) or on() vector(0),\n  api_fresh = ((time() - max(default_rollup(service_monitor_business_probe_api_last_finished_timestamp_seconds{\n    application=\"service-monitor-business-prober\", namespace=\"service-monitor\", job=\"service-monitor-pods\"\n  }[60s]))) <= bool 60) or on() vector(0),\n  scenarios_fresh = (sum((time() - max by (scenario) (\n    default_rollup(service_monitor_business_probe_scenario_last_finished_timestamp_seconds{\n      application=\"service-monitor-business-prober\", namespace=\"service-monitor\", job=\"service-monitor-pods\",\n      scenario=~\"create|update|delete|incident_open|incident_resolve\"\n    }[60s])\n  )) <= bool 180) == bool 5) or on() vector(0),\n\n  good_crud = pass(probe_crud),\n  good_open = pass(probe_open),\n  good_resolve = pass(probe_resolve),\n  coverage = probe_up * api_fresh * scenarios_fresh,\n  good_minute = good_crud * good_open * good_resolve * pass(probe_api) * coverage,\n  report_points = count_over_time(good_minute[1h:1m]),\n  good_points = sum_over_time(good_minute[1h:1m]),\n  bad_points = report_points - good_points,\n  report_sla_pct = 100 * good_points / report_points,\n  report_ready = ((time() - min(tfirst_over_time(up{\n    namespace=\"service-monitor\", job=\"service-monitor-pods\", app=\"business-prober\"\n  }[65m]))) >= bool 3885) or on() vector(0),\n  sla_met = (report_sla_pct >= bool 95) and (report_ready == 1),\n  budget_remaining_minutes = (0.05 * report_points - bad_points) and (report_ready == 1),\n  budget_remaining_pct = 100 * budget_remaining_minutes / (0.05 * report_points)\n)\n# Output: app_crud, app_open, app_resolve, probe_crud, probe_open, probe_resolve,\n# probe_api, coverage, good_minute, report_sla_pct, report_ready, sla_met,\n# report_points, bad_points, budget_remaining_minutes, budget_remaining_pct\n100 * app_resolve\n",
+      "legendFormat" : "SLI, %",
+      "refId" : "A",
+      "datasource" : {
+        "type" : "prometheus",
+        "uid" : "victoriametrics"
+      },
+      "editorMode" : "code",
+      "instant" : false,
+      "range" : true
+    } ],
+    "fieldConfig" : {
+      "defaults" : {
+        "unit" : "percent",
+        "decimals" : 2,
+        "noValue" : "Нет данных",
+        "color" : {
+          "mode" : "palette-classic"
+        },
+        "min" : 0,
+        "max" : 100,
+        "thresholds" : {
+          "steps" : [ {
+            "color" : "red",
+            "value" : null
+          }, {
+            "color" : "orange",
+            "value" : 99
+          } ],
+          "mode" : "absolute"
+        },
+        "custom" : {
+          "thresholdsStyle" : {
+            "mode" : "dashed"
+          },
+          "drawStyle" : "line",
+          "lineInterpolation" : "linear",
+          "lineWidth" : 2,
+          "fillOpacity" : 8,
+          "showPoints" : "never",
+          "spanNulls" : false,
+          "axisPlacement" : "auto"
+        }
+      },
+      "overrides" : [ ]
+    },
+    "options" : {
+      "tooltip" : {
+        "mode" : "multi",
+        "sort" : "desc"
+      },
+      "legend" : {
+        "displayMode" : "list",
+        "placement" : "bottom",
+        "calcs" : [ ]
+      }
+    },
+    "maxDataPoints" : 1200,
+    "interval" : "1m"
+  }, {
+    "id" : 9,
+    "type" : "row",
+    "title" : "Независимые проверки пробера · основание SLA",
+    "gridPos" : {
+      "x" : 0,
+      "y" : 17,
+      "w" : 24,
+      "h" : 1
+    },
+    "collapsed" : false,
+    "panels" : [ ]
+  }, {
+    "id" : 10,
+    "type" : "timeseries",
+    "title" : "CRUD через API · SLO ≥99%",
+    "gridPos" : {
+      "x" : 0,
+      "y" : 18,
+      "w" : 8,
+      "h" : 8
+    },
+    "description" : "Создание, изменение и удаление с подтверждающим чтением. Срок каждого сценария — 5 секунд",
+    "datasource" : {
+      "type" : "prometheus",
+      "uid" : "victoriametrics"
+    },
+    "targets" : [ {
+      "expr" : "# Copy this entire query into VictoriaMetrics vmui. Change only the final output name.\n# All SLI values are fractions (0..1); report_sla_pct is a percentage (0..100).\n# Application SLIs and synthetic SLIs use separate, internally consistent populations.\nWITH (\n  ratio(good, total) = (good / total) and (total > 0) and (good >= 0) and (good <= total),\n  pass(value) = (value >= bool 0.99) or on() vector(0),\n  inc(metric_name, app_name) = sum(increase({\n    __name__=metric_name, application=app_name,\n    namespace=\"service-monitor\", job=\"service-monitor-pods\"\n  }[5m])),\n  incident_outcomes(op, result) = sum(increase(service_monitor_incident_operation_outcomes_total{\n    application=\"service-monitor-worker\", namespace=\"service-monitor\", job=\"service-monitor-pods\",\n    operation=op, outcome=~result\n  }[5m])),\n  probe_outcomes(scenarios, results) = sum(increase(service_monitor_business_probe_scenario_outcomes_total{\n    application=\"service-monitor-business-prober\", namespace=\"service-monitor\", job=\"service-monitor-pods\",\n    scenario=~scenarios, outcome=~results\n  }[5m])),\n\n  app_crud_good = inc(\"service_monitor_service_operations_total\", \"service-monitor-app\"),\n  app_crud_bad = inc(\"service_monitor_service_operation_failures_total\", \"service-monitor-app\"),\n  app_crud = ratio(app_crud_good, app_crud_good + app_crud_bad),\n  app_opened = inc(\"service_monitor_incidents_opened_total\", \"service-monitor-worker\"),\n  app_open = ratio(\n    app_opened - incident_outcomes(\"open\", \"late|unobserved\"),\n    app_opened + incident_outcomes(\"open\", \"error\")\n  ),\n  app_resolved = inc(\"service_monitor_incidents_resolved_total\", \"service-monitor-worker\"),\n  app_resolve = ratio(\n    app_resolved - incident_outcomes(\"resolve\", \"late|unobserved\"),\n    app_resolved + incident_outcomes(\"resolve\", \"error\")\n  ),\n\n  probe_crud = ratio(probe_outcomes(\"create|update|delete\", \"on_time\"),\n    probe_outcomes(\"create|update|delete\", \"on_time|timeout|error\")),\n  probe_open = ratio(probe_outcomes(\"incident_open\", \"on_time\"),\n    probe_outcomes(\"incident_open\", \"on_time|timeout|error\")),\n  probe_resolve = ratio(probe_outcomes(\"incident_resolve\", \"on_time\"),\n    probe_outcomes(\"incident_resolve\", \"on_time|timeout|error\")),\n  probe_api_total = inc(\"service_monitor_business_probe_api_checks_total\", \"service-monitor-business-prober\"),\n  probe_api = ratio(\n    sum(increase(service_monitor_business_probe_api_checks_total{\n      application=\"service-monitor-business-prober\", namespace=\"service-monitor\", job=\"service-monitor-pods\",\n      outcome=\"on_time\"\n    }[5m])), probe_api_total\n  ),\n\n  probe_up = (max(default_rollup(up{\n    namespace=\"service-monitor\", job=\"service-monitor-pods\", app=\"business-prober\"\n  }[60s])) == bool 1) or on() vector(0),\n  api_fresh = ((time() - max(default_rollup(service_monitor_business_probe_api_last_finished_timestamp_seconds{\n    application=\"service-monitor-business-prober\", namespace=\"service-monitor\", job=\"service-monitor-pods\"\n  }[60s]))) <= bool 60) or on() vector(0),\n  scenarios_fresh = (sum((time() - max by (scenario) (\n    default_rollup(service_monitor_business_probe_scenario_last_finished_timestamp_seconds{\n      application=\"service-monitor-business-prober\", namespace=\"service-monitor\", job=\"service-monitor-pods\",\n      scenario=~\"create|update|delete|incident_open|incident_resolve\"\n    }[60s])\n  )) <= bool 180) == bool 5) or on() vector(0),\n\n  good_crud = pass(probe_crud),\n  good_open = pass(probe_open),\n  good_resolve = pass(probe_resolve),\n  coverage = probe_up * api_fresh * scenarios_fresh,\n  good_minute = good_crud * good_open * good_resolve * pass(probe_api) * coverage,\n  report_points = count_over_time(good_minute[1h:1m]),\n  good_points = sum_over_time(good_minute[1h:1m]),\n  bad_points = report_points - good_points,\n  report_sla_pct = 100 * good_points / report_points,\n  report_ready = ((time() - min(tfirst_over_time(up{\n    namespace=\"service-monitor\", job=\"service-monitor-pods\", app=\"business-prober\"\n  }[65m]))) >= bool 3885) or on() vector(0),\n  sla_met = (report_sla_pct >= bool 95) and (report_ready == 1),\n  budget_remaining_minutes = (0.05 * report_points - bad_points) and (report_ready == 1),\n  budget_remaining_pct = 100 * budget_remaining_minutes / (0.05 * report_points)\n)\n# Output: app_crud, app_open, app_resolve, probe_crud, probe_open, probe_resolve,\n# probe_api, coverage, good_minute, report_sla_pct, report_ready, sla_met,\n# report_points, bad_points, budget_remaining_minutes, budget_remaining_pct\n100 * probe_crud\n",
+      "legendFormat" : "SLI, %",
+      "refId" : "A",
+      "datasource" : {
+        "type" : "prometheus",
+        "uid" : "victoriametrics"
+      },
+      "editorMode" : "code",
+      "instant" : false,
+      "range" : true
+    } ],
+    "fieldConfig" : {
+      "defaults" : {
+        "unit" : "percent",
+        "decimals" : 2,
+        "noValue" : "Нет данных",
+        "color" : {
+          "mode" : "palette-classic"
+        },
+        "min" : 0,
+        "max" : 100,
+        "thresholds" : {
+          "steps" : [ {
+            "color" : "red",
+            "value" : null
+          }, {
+            "color" : "orange",
+            "value" : 99
+          } ],
+          "mode" : "absolute"
+        },
+        "custom" : {
+          "thresholdsStyle" : {
+            "mode" : "dashed"
+          },
+          "drawStyle" : "line",
+          "lineInterpolation" : "linear",
+          "lineWidth" : 2,
+          "fillOpacity" : 8,
+          "showPoints" : "never",
+          "spanNulls" : false,
+          "axisPlacement" : "auto"
+        }
+      },
+      "overrides" : [ ]
+    },
+    "options" : {
+      "tooltip" : {
+        "mode" : "multi",
+        "sort" : "desc"
+      },
+      "legend" : {
+        "displayMode" : "list",
+        "placement" : "bottom",
+        "calcs" : [ ]
+      }
+    },
+    "maxDataPoints" : 1200,
+    "interval" : "1m"
+  }, {
+    "id" : 11,
+    "type" : "timeseries",
+    "title" : "Открытие инцидента ≤20 с · SLO ≥99%",
+    "gridPos" : {
+      "x" : 8,
+      "y" : 18,
+      "w" : 8,
+      "h" : 8
+    },
+    "description" : "От HTTP 503 на тестовом ресурсе до DOWN и открытого инцидента",
+    "datasource" : {
+      "type" : "prometheus",
+      "uid" : "victoriametrics"
+    },
+    "targets" : [ {
+      "expr" : "# Copy this entire query into VictoriaMetrics vmui. Change only the final output name.\n# All SLI values are fractions (0..1); report_sla_pct is a percentage (0..100).\n# Application SLIs and synthetic SLIs use separate, internally consistent populations.\nWITH (\n  ratio(good, total) = (good / total) and (total > 0) and (good >= 0) and (good <= total),\n  pass(value) = (value >= bool 0.99) or on() vector(0),\n  inc(metric_name, app_name) = sum(increase({\n    __name__=metric_name, application=app_name,\n    namespace=\"service-monitor\", job=\"service-monitor-pods\"\n  }[5m])),\n  incident_outcomes(op, result) = sum(increase(service_monitor_incident_operation_outcomes_total{\n    application=\"service-monitor-worker\", namespace=\"service-monitor\", job=\"service-monitor-pods\",\n    operation=op, outcome=~result\n  }[5m])),\n  probe_outcomes(scenarios, results) = sum(increase(service_monitor_business_probe_scenario_outcomes_total{\n    application=\"service-monitor-business-prober\", namespace=\"service-monitor\", job=\"service-monitor-pods\",\n    scenario=~scenarios, outcome=~results\n  }[5m])),\n\n  app_crud_good = inc(\"service_monitor_service_operations_total\", \"service-monitor-app\"),\n  app_crud_bad = inc(\"service_monitor_service_operation_failures_total\", \"service-monitor-app\"),\n  app_crud = ratio(app_crud_good, app_crud_good + app_crud_bad),\n  app_opened = inc(\"service_monitor_incidents_opened_total\", \"service-monitor-worker\"),\n  app_open = ratio(\n    app_opened - incident_outcomes(\"open\", \"late|unobserved\"),\n    app_opened + incident_outcomes(\"open\", \"error\")\n  ),\n  app_resolved = inc(\"service_monitor_incidents_resolved_total\", \"service-monitor-worker\"),\n  app_resolve = ratio(\n    app_resolved - incident_outcomes(\"resolve\", \"late|unobserved\"),\n    app_resolved + incident_outcomes(\"resolve\", \"error\")\n  ),\n\n  probe_crud = ratio(probe_outcomes(\"create|update|delete\", \"on_time\"),\n    probe_outcomes(\"create|update|delete\", \"on_time|timeout|error\")),\n  probe_open = ratio(probe_outcomes(\"incident_open\", \"on_time\"),\n    probe_outcomes(\"incident_open\", \"on_time|timeout|error\")),\n  probe_resolve = ratio(probe_outcomes(\"incident_resolve\", \"on_time\"),\n    probe_outcomes(\"incident_resolve\", \"on_time|timeout|error\")),\n  probe_api_total = inc(\"service_monitor_business_probe_api_checks_total\", \"service-monitor-business-prober\"),\n  probe_api = ratio(\n    sum(increase(service_monitor_business_probe_api_checks_total{\n      application=\"service-monitor-business-prober\", namespace=\"service-monitor\", job=\"service-monitor-pods\",\n      outcome=\"on_time\"\n    }[5m])), probe_api_total\n  ),\n\n  probe_up = (max(default_rollup(up{\n    namespace=\"service-monitor\", job=\"service-monitor-pods\", app=\"business-prober\"\n  }[60s])) == bool 1) or on() vector(0),\n  api_fresh = ((time() - max(default_rollup(service_monitor_business_probe_api_last_finished_timestamp_seconds{\n    application=\"service-monitor-business-prober\", namespace=\"service-monitor\", job=\"service-monitor-pods\"\n  }[60s]))) <= bool 60) or on() vector(0),\n  scenarios_fresh = (sum((time() - max by (scenario) (\n    default_rollup(service_monitor_business_probe_scenario_last_finished_timestamp_seconds{\n      application=\"service-monitor-business-prober\", namespace=\"service-monitor\", job=\"service-monitor-pods\",\n      scenario=~\"create|update|delete|incident_open|incident_resolve\"\n    }[60s])\n  )) <= bool 180) == bool 5) or on() vector(0),\n\n  good_crud = pass(probe_crud),\n  good_open = pass(probe_open),\n  good_resolve = pass(probe_resolve),\n  coverage = probe_up * api_fresh * scenarios_fresh,\n  good_minute = good_crud * good_open * good_resolve * pass(probe_api) * coverage,\n  report_points = count_over_time(good_minute[1h:1m]),\n  good_points = sum_over_time(good_minute[1h:1m]),\n  bad_points = report_points - good_points,\n  report_sla_pct = 100 * good_points / report_points,\n  report_ready = ((time() - min(tfirst_over_time(up{\n    namespace=\"service-monitor\", job=\"service-monitor-pods\", app=\"business-prober\"\n  }[65m]))) >= bool 3885) or on() vector(0),\n  sla_met = (report_sla_pct >= bool 95) and (report_ready == 1),\n  budget_remaining_minutes = (0.05 * report_points - bad_points) and (report_ready == 1),\n  budget_remaining_pct = 100 * budget_remaining_minutes / (0.05 * report_points)\n)\n# Output: app_crud, app_open, app_resolve, probe_crud, probe_open, probe_resolve,\n# probe_api, coverage, good_minute, report_sla_pct, report_ready, sla_met,\n# report_points, bad_points, budget_remaining_minutes, budget_remaining_pct\n100 * probe_open\n",
+      "legendFormat" : "SLI, %",
+      "refId" : "A",
+      "datasource" : {
+        "type" : "prometheus",
+        "uid" : "victoriametrics"
+      },
+      "editorMode" : "code",
+      "instant" : false,
+      "range" : true
+    } ],
+    "fieldConfig" : {
+      "defaults" : {
+        "unit" : "percent",
+        "decimals" : 2,
+        "noValue" : "Нет данных",
+        "color" : {
+          "mode" : "palette-classic"
+        },
+        "min" : 0,
+        "max" : 100,
+        "thresholds" : {
+          "steps" : [ {
+            "color" : "red",
+            "value" : null
+          }, {
+            "color" : "orange",
+            "value" : 99
+          } ],
+          "mode" : "absolute"
+        },
+        "custom" : {
+          "thresholdsStyle" : {
+            "mode" : "dashed"
+          },
+          "drawStyle" : "line",
+          "lineInterpolation" : "linear",
+          "lineWidth" : 2,
+          "fillOpacity" : 8,
+          "showPoints" : "never",
+          "spanNulls" : false,
+          "axisPlacement" : "auto"
+        }
+      },
+      "overrides" : [ ]
+    },
+    "options" : {
+      "tooltip" : {
+        "mode" : "multi",
+        "sort" : "desc"
+      },
+      "legend" : {
+        "displayMode" : "list",
+        "placement" : "bottom",
+        "calcs" : [ ]
+      }
+    },
+    "maxDataPoints" : 1200,
+    "interval" : "1m"
+  }, {
+    "id" : 12,
+    "type" : "timeseries",
+    "title" : "Закрытие инцидента ≤15 с · SLO ≥99%",
+    "gridPos" : {
+      "x" : 16,
+      "y" : 18,
+      "w" : 8,
+      "h" : 8
+    },
+    "description" : "От HTTP 200 до UP и закрытия того же инцидента. Позднее завершение сохраняет timeout",
+    "datasource" : {
+      "type" : "prometheus",
+      "uid" : "victoriametrics"
+    },
+    "targets" : [ {
+      "expr" : "# Copy this entire query into VictoriaMetrics vmui. Change only the final output name.\n# All SLI values are fractions (0..1); report_sla_pct is a percentage (0..100).\n# Application SLIs and synthetic SLIs use separate, internally consistent populations.\nWITH (\n  ratio(good, total) = (good / total) and (total > 0) and (good >= 0) and (good <= total),\n  pass(value) = (value >= bool 0.99) or on() vector(0),\n  inc(metric_name, app_name) = sum(increase({\n    __name__=metric_name, application=app_name,\n    namespace=\"service-monitor\", job=\"service-monitor-pods\"\n  }[5m])),\n  incident_outcomes(op, result) = sum(increase(service_monitor_incident_operation_outcomes_total{\n    application=\"service-monitor-worker\", namespace=\"service-monitor\", job=\"service-monitor-pods\",\n    operation=op, outcome=~result\n  }[5m])),\n  probe_outcomes(scenarios, results) = sum(increase(service_monitor_business_probe_scenario_outcomes_total{\n    application=\"service-monitor-business-prober\", namespace=\"service-monitor\", job=\"service-monitor-pods\",\n    scenario=~scenarios, outcome=~results\n  }[5m])),\n\n  app_crud_good = inc(\"service_monitor_service_operations_total\", \"service-monitor-app\"),\n  app_crud_bad = inc(\"service_monitor_service_operation_failures_total\", \"service-monitor-app\"),\n  app_crud = ratio(app_crud_good, app_crud_good + app_crud_bad),\n  app_opened = inc(\"service_monitor_incidents_opened_total\", \"service-monitor-worker\"),\n  app_open = ratio(\n    app_opened - incident_outcomes(\"open\", \"late|unobserved\"),\n    app_opened + incident_outcomes(\"open\", \"error\")\n  ),\n  app_resolved = inc(\"service_monitor_incidents_resolved_total\", \"service-monitor-worker\"),\n  app_resolve = ratio(\n    app_resolved - incident_outcomes(\"resolve\", \"late|unobserved\"),\n    app_resolved + incident_outcomes(\"resolve\", \"error\")\n  ),\n\n  probe_crud = ratio(probe_outcomes(\"create|update|delete\", \"on_time\"),\n    probe_outcomes(\"create|update|delete\", \"on_time|timeout|error\")),\n  probe_open = ratio(probe_outcomes(\"incident_open\", \"on_time\"),\n    probe_outcomes(\"incident_open\", \"on_time|timeout|error\")),\n  probe_resolve = ratio(probe_outcomes(\"incident_resolve\", \"on_time\"),\n    probe_outcomes(\"incident_resolve\", \"on_time|timeout|error\")),\n  probe_api_total = inc(\"service_monitor_business_probe_api_checks_total\", \"service-monitor-business-prober\"),\n  probe_api = ratio(\n    sum(increase(service_monitor_business_probe_api_checks_total{\n      application=\"service-monitor-business-prober\", namespace=\"service-monitor\", job=\"service-monitor-pods\",\n      outcome=\"on_time\"\n    }[5m])), probe_api_total\n  ),\n\n  probe_up = (max(default_rollup(up{\n    namespace=\"service-monitor\", job=\"service-monitor-pods\", app=\"business-prober\"\n  }[60s])) == bool 1) or on() vector(0),\n  api_fresh = ((time() - max(default_rollup(service_monitor_business_probe_api_last_finished_timestamp_seconds{\n    application=\"service-monitor-business-prober\", namespace=\"service-monitor\", job=\"service-monitor-pods\"\n  }[60s]))) <= bool 60) or on() vector(0),\n  scenarios_fresh = (sum((time() - max by (scenario) (\n    default_rollup(service_monitor_business_probe_scenario_last_finished_timestamp_seconds{\n      application=\"service-monitor-business-prober\", namespace=\"service-monitor\", job=\"service-monitor-pods\",\n      scenario=~\"create|update|delete|incident_open|incident_resolve\"\n    }[60s])\n  )) <= bool 180) == bool 5) or on() vector(0),\n\n  good_crud = pass(probe_crud),\n  good_open = pass(probe_open),\n  good_resolve = pass(probe_resolve),\n  coverage = probe_up * api_fresh * scenarios_fresh,\n  good_minute = good_crud * good_open * good_resolve * pass(probe_api) * coverage,\n  report_points = count_over_time(good_minute[1h:1m]),\n  good_points = sum_over_time(good_minute[1h:1m]),\n  bad_points = report_points - good_points,\n  report_sla_pct = 100 * good_points / report_points,\n  report_ready = ((time() - min(tfirst_over_time(up{\n    namespace=\"service-monitor\", job=\"service-monitor-pods\", app=\"business-prober\"\n  }[65m]))) >= bool 3885) or on() vector(0),\n  sla_met = (report_sla_pct >= bool 95) and (report_ready == 1),\n  budget_remaining_minutes = (0.05 * report_points - bad_points) and (report_ready == 1),\n  budget_remaining_pct = 100 * budget_remaining_minutes / (0.05 * report_points)\n)\n# Output: app_crud, app_open, app_resolve, probe_crud, probe_open, probe_resolve,\n# probe_api, coverage, good_minute, report_sla_pct, report_ready, sla_met,\n# report_points, bad_points, budget_remaining_minutes, budget_remaining_pct\n100 * probe_resolve\n",
+      "legendFormat" : "SLI, %",
+      "refId" : "A",
+      "datasource" : {
+        "type" : "prometheus",
+        "uid" : "victoriametrics"
+      },
+      "editorMode" : "code",
+      "instant" : false,
+      "range" : true
+    } ],
+    "fieldConfig" : {
+      "defaults" : {
+        "unit" : "percent",
+        "decimals" : 2,
+        "noValue" : "Нет данных",
+        "color" : {
+          "mode" : "palette-classic"
+        },
+        "min" : 0,
+        "max" : 100,
+        "thresholds" : {
+          "steps" : [ {
+            "color" : "red",
+            "value" : null
+          }, {
+            "color" : "orange",
+            "value" : 99
+          } ],
+          "mode" : "absolute"
+        },
+        "custom" : {
+          "thresholdsStyle" : {
+            "mode" : "dashed"
+          },
+          "drawStyle" : "line",
+          "lineInterpolation" : "linear",
+          "lineWidth" : 2,
+          "fillOpacity" : 8,
+          "showPoints" : "never",
+          "spanNulls" : false,
+          "axisPlacement" : "auto"
+        }
+      },
+      "overrides" : [ ]
+    },
+    "options" : {
+      "tooltip" : {
+        "mode" : "multi",
+        "sort" : "desc"
+      },
+      "legend" : {
+        "displayMode" : "list",
+        "placement" : "bottom",
+        "calcs" : [ ]
+      }
+    },
+    "maxDataPoints" : 1200,
+    "interval" : "1m"
+  }, {
+    "id" : 13,
+    "type" : "row",
+    "title" : "SLA и исходные бизнес-метрики",
+    "gridPos" : {
+      "x" : 0,
+      "y" : 26,
+      "w" : 24,
+      "h" : 1
+    },
+    "collapsed" : false,
+    "panels" : [ ]
+  }, {
+    "id" : 14,
+    "type" : "timeseries",
+    "title" : "SLA за час · цель ≥95%",
+    "gridPos" : {
+      "x" : 0,
+      "y" : 27,
+      "w" : 12,
+      "h" : 8
+    },
+    "description" : "Доля хороших минут за скользящий час. До полного периода итог не определяется",
+    "datasource" : {
+      "type" : "prometheus",
+      "uid" : "victoriametrics"
+    },
+    "targets" : [ {
+      "expr" : "# Copy this entire query into VictoriaMetrics vmui. Change only the final output name.\n# All SLI values are fractions (0..1); report_sla_pct is a percentage (0..100).\n# Application SLIs and synthetic SLIs use separate, internally consistent populations.\nWITH (\n  ratio(good, total) = (good / total) and (total > 0) and (good >= 0) and (good <= total),\n  pass(value) = (value >= bool 0.99) or on() vector(0),\n  inc(metric_name, app_name) = sum(increase({\n    __name__=metric_name, application=app_name,\n    namespace=\"service-monitor\", job=\"service-monitor-pods\"\n  }[5m])),\n  incident_outcomes(op, result) = sum(increase(service_monitor_incident_operation_outcomes_total{\n    application=\"service-monitor-worker\", namespace=\"service-monitor\", job=\"service-monitor-pods\",\n    operation=op, outcome=~result\n  }[5m])),\n  probe_outcomes(scenarios, results) = sum(increase(service_monitor_business_probe_scenario_outcomes_total{\n    application=\"service-monitor-business-prober\", namespace=\"service-monitor\", job=\"service-monitor-pods\",\n    scenario=~scenarios, outcome=~results\n  }[5m])),\n\n  app_crud_good = inc(\"service_monitor_service_operations_total\", \"service-monitor-app\"),\n  app_crud_bad = inc(\"service_monitor_service_operation_failures_total\", \"service-monitor-app\"),\n  app_crud = ratio(app_crud_good, app_crud_good + app_crud_bad),\n  app_opened = inc(\"service_monitor_incidents_opened_total\", \"service-monitor-worker\"),\n  app_open = ratio(\n    app_opened - incident_outcomes(\"open\", \"late|unobserved\"),\n    app_opened + incident_outcomes(\"open\", \"error\")\n  ),\n  app_resolved = inc(\"service_monitor_incidents_resolved_total\", \"service-monitor-worker\"),\n  app_resolve = ratio(\n    app_resolved - incident_outcomes(\"resolve\", \"late|unobserved\"),\n    app_resolved + incident_outcomes(\"resolve\", \"error\")\n  ),\n\n  probe_crud = ratio(probe_outcomes(\"create|update|delete\", \"on_time\"),\n    probe_outcomes(\"create|update|delete\", \"on_time|timeout|error\")),\n  probe_open = ratio(probe_outcomes(\"incident_open\", \"on_time\"),\n    probe_outcomes(\"incident_open\", \"on_time|timeout|error\")),\n  probe_resolve = ratio(probe_outcomes(\"incident_resolve\", \"on_time\"),\n    probe_outcomes(\"incident_resolve\", \"on_time|timeout|error\")),\n  probe_api_total = inc(\"service_monitor_business_probe_api_checks_total\", \"service-monitor-business-prober\"),\n  probe_api = ratio(\n    sum(increase(service_monitor_business_probe_api_checks_total{\n      application=\"service-monitor-business-prober\", namespace=\"service-monitor\", job=\"service-monitor-pods\",\n      outcome=\"on_time\"\n    }[5m])), probe_api_total\n  ),\n\n  probe_up = (max(default_rollup(up{\n    namespace=\"service-monitor\", job=\"service-monitor-pods\", app=\"business-prober\"\n  }[60s])) == bool 1) or on() vector(0),\n  api_fresh = ((time() - max(default_rollup(service_monitor_business_probe_api_last_finished_timestamp_seconds{\n    application=\"service-monitor-business-prober\", namespace=\"service-monitor\", job=\"service-monitor-pods\"\n  }[60s]))) <= bool 60) or on() vector(0),\n  scenarios_fresh = (sum((time() - max by (scenario) (\n    default_rollup(service_monitor_business_probe_scenario_last_finished_timestamp_seconds{\n      application=\"service-monitor-business-prober\", namespace=\"service-monitor\", job=\"service-monitor-pods\",\n      scenario=~\"create|update|delete|incident_open|incident_resolve\"\n    }[60s])\n  )) <= bool 180) == bool 5) or on() vector(0),\n\n  good_crud = pass(probe_crud),\n  good_open = pass(probe_open),\n  good_resolve = pass(probe_resolve),\n  coverage = probe_up * api_fresh * scenarios_fresh,\n  good_minute = good_crud * good_open * good_resolve * pass(probe_api) * coverage,\n  report_points = count_over_time(good_minute[1h:1m]),\n  good_points = sum_over_time(good_minute[1h:1m]),\n  bad_points = report_points - good_points,\n  report_sla_pct = 100 * good_points / report_points,\n  report_ready = ((time() - min(tfirst_over_time(up{\n    namespace=\"service-monitor\", job=\"service-monitor-pods\", app=\"business-prober\"\n  }[65m]))) >= bool 3885) or on() vector(0),\n  sla_met = (report_sla_pct >= bool 95) and (report_ready == 1),\n  budget_remaining_minutes = (0.05 * report_points - bad_points) and (report_ready == 1),\n  budget_remaining_pct = 100 * budget_remaining_minutes / (0.05 * report_points)\n)\n# Output: app_crud, app_open, app_resolve, probe_crud, probe_open, probe_resolve,\n# probe_api, coverage, good_minute, report_sla_pct, report_ready, sla_met,\n# report_points, bad_points, budget_remaining_minutes, budget_remaining_pct\nreport_sla_pct and (report_ready == 1)\n",
+      "legendFormat" : "SLA, %",
+      "refId" : "A",
+      "datasource" : {
+        "type" : "prometheus",
+        "uid" : "victoriametrics"
+      },
+      "editorMode" : "code",
+      "instant" : false,
+      "range" : true
+    } ],
+    "fieldConfig" : {
+      "defaults" : {
+        "unit" : "percent",
+        "decimals" : 2,
+        "noValue" : "Нужна история",
+        "color" : {
+          "mode" : "palette-classic"
+        },
+        "min" : 0,
+        "max" : 100,
+        "thresholds" : {
+          "steps" : [ {
+            "color" : "red",
+            "value" : null
+          }, {
+            "color" : "orange",
+            "value" : 95
+          } ],
+          "mode" : "absolute"
+        },
+        "custom" : {
+          "thresholdsStyle" : {
+            "mode" : "dashed"
+          },
+          "drawStyle" : "line",
+          "lineInterpolation" : "linear",
+          "lineWidth" : 2,
+          "fillOpacity" : 8,
+          "showPoints" : "never",
+          "spanNulls" : false,
+          "axisPlacement" : "auto"
+        }
+      },
+      "overrides" : [ ]
+    },
+    "options" : {
+      "tooltip" : {
+        "mode" : "multi",
+        "sort" : "desc"
+      },
+      "legend" : {
+        "displayMode" : "list",
+        "placement" : "bottom",
+        "calcs" : [ ]
+      }
+    },
+    "maxDataPoints" : 1200,
+    "interval" : "1m"
+  }, {
+    "id" : 15,
+    "type" : "timeseries",
+    "title" : "Операции с сервисами за 5 минут",
+    "gridPos" : {
+      "x" : 12,
+      "y" : 27,
+      "w" : 6,
+      "h" : 8
+    },
+    "description" : "",
+    "datasource" : {
+      "type" : "prometheus",
+      "uid" : "victoriametrics"
+    },
+    "targets" : [ {
+      "expr" : "sum by (operation) (increase(service_monitor_service_operations_total{namespace=\"service-monitor\",job=\"service-monitor-pods\",application=\"service-monitor-app\"}[5m]))",
+      "legendFormat" : "{{operation}} · успех",
+      "refId" : "A",
+      "datasource" : {
+        "type" : "prometheus",
+        "uid" : "victoriametrics"
+      },
+      "editorMode" : "code",
+      "instant" : false,
+      "range" : true
+    }, {
+      "expr" : "sum by (operation) (increase(service_monitor_service_operation_failures_total{namespace=\"service-monitor\",job=\"service-monitor-pods\",application=\"service-monitor-app\"}[5m]))",
+      "legendFormat" : "{{operation}} · сбой",
+      "refId" : "B",
+      "datasource" : {
+        "type" : "prometheus",
+        "uid" : "victoriametrics"
+      },
+      "editorMode" : "code",
+      "instant" : false,
+      "range" : true
+    } ],
+    "fieldConfig" : {
+      "defaults" : {
+        "unit" : "short",
+        "decimals" : 0,
+        "noValue" : "Нет данных",
+        "color" : {
+          "mode" : "palette-classic"
+        },
+        "min" : 0,
+        "custom" : {
+          "thresholdsStyle" : {
+            "mode" : "off"
+          },
+          "drawStyle" : "line",
+          "lineInterpolation" : "linear",
+          "lineWidth" : 2,
+          "fillOpacity" : 8,
+          "showPoints" : "never",
+          "spanNulls" : false,
+          "axisPlacement" : "auto"
+        }
+      },
+      "overrides" : [ {
+        "matcher" : {
+          "options" : ".*сбой",
+          "id" : "byRegexp"
+        },
+        "properties" : [ {
+          "value" : {
+            "mode" : "fixed",
+            "fixedColor" : "red"
+          },
+          "id" : "color"
+        } ]
+      } ]
+    },
+    "options" : {
+      "tooltip" : {
+        "mode" : "multi",
+        "sort" : "desc"
+      },
+      "legend" : {
+        "displayMode" : "list",
+        "placement" : "bottom",
+        "calcs" : [ ]
+      }
+    },
+    "maxDataPoints" : 1200,
+    "interval" : "1m"
+  }, {
+    "id" : 16,
+    "type" : "timeseries",
+    "title" : "Инциденты за 5 минут",
+    "gridPos" : {
+      "x" : 18,
+      "y" : 27,
+      "w" : 6,
+      "h" : 8
+    },
+    "description" : "",
+    "datasource" : {
+      "type" : "prometheus",
+      "uid" : "victoriametrics"
+    },
+    "targets" : [ {
+      "expr" : "sum(increase(service_monitor_incidents_opened_total{namespace=\"service-monitor\",job=\"service-monitor-pods\",application=\"service-monitor-worker\"}[5m]))",
+      "legendFormat" : "Открыто",
+      "refId" : "A",
+      "datasource" : {
+        "type" : "prometheus",
+        "uid" : "victoriametrics"
+      },
+      "editorMode" : "code",
+      "instant" : false,
+      "range" : true
+    }, {
+      "expr" : "sum(increase(service_monitor_incidents_resolved_total{namespace=\"service-monitor\",job=\"service-monitor-pods\",application=\"service-monitor-worker\"}[5m]))",
+      "legendFormat" : "Закрыто",
+      "refId" : "B",
+      "datasource" : {
+        "type" : "prometheus",
+        "uid" : "victoriametrics"
+      },
+      "editorMode" : "code",
+      "instant" : false,
+      "range" : true
+    } ],
+    "fieldConfig" : {
+      "defaults" : {
+        "unit" : "short",
+        "decimals" : 0,
+        "noValue" : "Нет данных",
+        "color" : {
+          "mode" : "palette-classic"
+        },
+        "min" : 0,
+        "custom" : {
+          "thresholdsStyle" : {
+            "mode" : "off"
+          },
+          "drawStyle" : "line",
+          "lineInterpolation" : "linear",
+          "lineWidth" : 2,
+          "fillOpacity" : 8,
+          "showPoints" : "never",
+          "spanNulls" : false,
+          "axisPlacement" : "auto"
+        }
+      },
+      "overrides" : [ ]
+    },
+    "options" : {
+      "tooltip" : {
+        "mode" : "multi",
+        "sort" : "desc"
+      },
+      "legend" : {
+        "displayMode" : "list",
+        "placement" : "bottom",
+        "calcs" : [ ]
+      }
+    },
+    "maxDataPoints" : 1200,
+    "interval" : "1m"
+  } ],
+  "uid" : "service-monitor-business-slo",
+  "title" : "Service Monitor · Business SLI / SLO / SLA",
+  "description" : "Три бизнес-функции: CRUD, обнаружение отказа и подтверждение восстановления. SLO 99%, SLA 95%, бюджет 3 минуты",
+  "schemaVersion" : 41,
+  "version" : 1,
+  "editable" : false,
+  "tags" : [ "service-monitor", "business", "sli", "slo", "sla" ],
+  "timezone" : "browser",
+  "refresh" : "15s",
+  "time" : {
+    "from" : "now-2h",
+    "to" : "now"
+  },
+  "timepicker" : {
+    "nowDelay" : "30s",
+    "refresh_intervals" : [ "15s", "30s", "1m", "5m" ]
+  },
+  "templating" : {
+    "list" : [ ]
+  },
+  "annotations" : {
+    "list" : [ ]
+  },
+  "links" : [ ]
 }

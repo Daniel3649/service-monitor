@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import test from 'node:test';
-import { dashboardPath, sloQuery } from '../grafana/build-dashboard.mjs';
 import { dashboardFixture } from './grafana-fixture.mjs';
 
 const vm = process.env.GRAFANA_TEST_VM_URL;
 const grafana = process.env.GRAFANA_TEST_URL;
+const dashboardPath = new URL('../grafana/service-monitor-business-slo.json', import.meta.url);
 
 test('file-provisioned Grafana dashboard executes every query and handles incomplete history',
   { skip: !vm || !grafana }, async context => {
@@ -47,8 +47,8 @@ test('file-provisioned Grafana dashboard executes every query and handles incomp
       }
     });
     await context.test('SLI recovery does not erase an SLA breach', async () => {
-      for (const name of ['probe_crud', 'probe_open', 'probe_resolve']) {
-        const panel = dashboard.panels.find(panel => panel.targets?.some(target => target.expr === sloQuery(`100 * ${name}`)));
+      for (const name of ['CRUD через API', 'Открытие инцидента ≤20 с', 'Закрытие инцидента ≤15 с']) {
+        const panel = dashboard.panels.find(panel => panel.title === `${name} · SLO ≥99%`);
         const result = await queryPanel(panel, fixture.anchor);
         assert.equal(result.results.A.frames[0].data.values[1].at(-1), 100, name);
       }
