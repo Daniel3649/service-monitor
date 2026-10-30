@@ -22,7 +22,7 @@ test('file-provisioned Grafana dashboard executes every query and handles incomp
     const document = await fetch(`${grafana}/api/dashboards/uid/service-monitor-business-slo`).then(response => response.json());
     assert.equal(document.meta.provisioned, true, JSON.stringify(document));
     assert.equal(document.dashboard.uid, 'service-monitor-business-slo');
-    assert.equal(document.dashboard.panels.length, 27);
+    assert.equal(document.dashboard.panels.length, 16);
     const health = await fetch(`${grafana}/api/datasources/uid/victoriametrics/health`).then(response => response.json());
     assert.equal(health.status, 'OK', JSON.stringify(health));
     const dashboard = JSON.parse(await readFile(dashboardPath, 'utf8'));
@@ -46,7 +46,7 @@ test('file-provisioned Grafana dashboard executes every query and handles incomp
         assert.ok(result.results.A.frames?.length > 0, panel.title);
       }
     });
-    await context.test('SLI recovery does not erase an SLA breach and negative budget', async () => {
+    await context.test('SLI recovery does not erase an SLA breach', async () => {
       for (const name of ['probe_crud', 'probe_open', 'probe_resolve']) {
         const panel = dashboard.panels.find(panel => panel.targets?.some(target => target.expr === sloQuery(`100 * ${name}`)));
         const result = await queryPanel(panel, fixture.anchor);
@@ -54,14 +54,15 @@ test('file-provisioned Grafana dashboard executes every query and handles incomp
       }
       const status = dashboard.panels.find(panel => panel.title === 'Статус SLA');
       assert.equal(firstValue(await queryPanel(status, fixture.anchor)), 0);
-      const budget = dashboard.panels.find(panel => panel.title === 'Остаток бюджета');
-      assert.ok(firstValue(await queryPanel(budget, fixture.anchor)) < 0);
+      const sla = dashboard.panels.find(panel => panel.title.startsWith('SLA за час'));
+      const result = await queryPanel(sla, fixture.anchor);
+      assert.ok(result.results.A.frames[0].data.values[1].at(-1) < 95);
     });
     await context.test('incomplete history yields no final SLA value', async () => {
       const early = fixture.start + 6 * 60;
       const history = dashboard.panels.find(panel => panel.title === 'История часа');
       assert.equal(firstValue(await queryPanel(history, early)), 0);
-      const sla = dashboard.panels.find(panel => panel.type === 'stat' && panel.title.startsWith('SLA за час'));
+      const sla = dashboard.panels.find(panel => panel.title.startsWith('SLA за час'));
       const result = await queryPanel(sla, early);
       const values = (result.results.A.frames ?? []).flatMap(frame => frame.data.values[1] ?? []);
       assert.equal(values.filter(value => typeof value === 'number' && Number.isFinite(value)).length, 0);

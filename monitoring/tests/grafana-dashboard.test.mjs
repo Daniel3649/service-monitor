@@ -28,20 +28,18 @@ test('three application and three independent business SLIs have matching SLO th
   }
 });
 
-test('final SLA and budget are hidden until a full reporting period is available', () => {
-  const sla = dashboard.panels.find(panel => panel.type === 'stat' && panel.title.startsWith('SLA за час'));
+test('final SLA is hidden until a full reporting period is available', () => {
+  const sla = dashboard.panels.find(panel => panel.title.startsWith('SLA за час'));
   assert.equal(sla.targets[0].expr, sloQuery('report_sla_pct and (report_ready == 1)'));
-  assert.equal(sla.targets[0].instant, true);
-  assert.equal(sla.targets[0].range, false);
+  assert.equal(sla.targets[0].instant, false);
+  assert.equal(sla.targets[0].range, true);
   assert.equal(sla.fieldConfig.defaults.thresholds.steps.at(-1).value, 95);
   assert.equal(sla.fieldConfig.defaults.noValue, 'Нужна история');
-  assert.equal(sla.fieldConfig.defaults.mappings.find(mapping => mapping.type === 'special').options.result.color, 'gray');
   const state = dashboard.panels.find(panel => panel.title === 'Статус SLA');
   assert.equal(state.targets[0].expr, sloQuery('sla_met'));
   assert.equal(state.fieldConfig.defaults.noValue, 'Нужна история');
-  const budget = dashboard.panels.find(panel => panel.title === 'Остаток бюджета');
-  assert.equal(budget.targets[0].expr, sloQuery('budget_remaining_minutes'));
-  assert.equal(budget.fieldConfig.defaults.min, undefined, 'Negative budget values must remain visible');
+  assert.equal(state.targets[0].instant, true);
+  assert.equal(state.fieldConfig.defaults.mappings.find(mapping => mapping.type === 'special').options.result.color, 'gray');
 });
 
 test('stable dashboard identity, minute evaluation and valid layout are preserved', () => {
@@ -66,7 +64,7 @@ test('raw counters do not inherit Grafana threshold 80 and failures use explicit
   for (const panel of dashboard.panels.filter(panel => panel.type === 'timeseries' && !panel.fieldConfig.defaults.thresholds)) {
     assert.equal(panel.fieldConfig.defaults.custom.thresholdsStyle.mode, 'off', panel.title);
   }
-  const outcomes = dashboard.panels.find(panel => panel.title === 'Исходы бизнес-сценариев пробера');
-  const failure = outcomes.fieldConfig.overrides.find(override => override.matcher.options === 'error');
+  const operations = dashboard.panels.find(panel => panel.title === 'Операции с сервисами за 5 минут');
+  const failure = operations.fieldConfig.overrides.find(override => override.matcher.options === '.*сбой');
   assert.equal(failure.properties[0].value.fixedColor, 'red');
 });

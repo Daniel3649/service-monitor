@@ -9,6 +9,7 @@ kotlin { jvmToolchain(23) }
 dependencies {
     implementation(platform("org.springframework.boot:spring-boot-dependencies:${libs.versions.spring.boot.get()}"))
     implementation(libs.jackson.module.kotlin)
+    implementation("com.fasterxml.jackson.datatype:jackson-datatype-jsr310")
     testImplementation(libs.kotlin.test.junit5)
     testRuntimeOnly("org.junit.jupiter:junit-jupiter-engine")
     testRuntimeOnly(libs.junit.platform.launcher)
