@@ -5,7 +5,7 @@ import com.example.servicemonitor.entity.CheckResultStatus
 import io.micrometer.core.instrument.Counter
 import io.micrometer.core.instrument.MeterRegistry
 import io.micrometer.core.instrument.Timer
-import jakarta.transaction.Transactional
+import org.springframework.context.event.EventListener
 import org.springframework.stereotype.Component
 import org.springframework.transaction.event.TransactionPhase
 import org.springframework.transaction.event.TransactionalEventListener
@@ -14,6 +14,22 @@ import java.util.concurrent.TimeUnit
 
 @Component
 class ServiceMonitorMetrics(registry: MeterRegistry) {
+
+    private val serviceOperationAttempts =
+        ServiceOperation.entries.associateWith { operation ->
+            Counter.builder("service.monitor.service.operation.attempts")
+                .description("Monitored service operations passing request validation, including rejected operations")
+                .tag("operation", operation.name.lowercase(Locale.ROOT))
+                .register(registry)
+        }
+
+    private val serviceOperationRejections =
+        ServiceOperation.entries.associateWith { operation ->
+            Counter.builder("service.monitor.service.operation.rejections")
+                .description("Monitored service operations rejected due to duplicate or missing services")
+                .tag("operation", operation.name.lowercase(Locale.ROOT))
+                .register(registry)
+        }
 
     private val serviceOperations =
         ServiceOperation.entries.associateWith { operation ->
@@ -40,6 +56,16 @@ class ServiceMonitorMetrics(registry: MeterRegistry) {
                 .tag("result", status.name.lowercase(Locale.ROOT))
                 .register(registry)
         }
+
+    @EventListener
+    fun onServiceOperationAttempted(event: ServiceOperationAttempted) {
+        serviceOperationAttempts.getValue(event.operation).increment()
+    }
+
+    @EventListener
+    fun onServiceOperationRejected(event: ServiceOperationRejected) {
+        serviceOperationRejections.getValue(event.operation).increment()
+    }
 
     @TransactionalEventListener(
         phase = TransactionPhase.AFTER_COMMIT

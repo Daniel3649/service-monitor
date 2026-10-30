@@ -125,6 +125,10 @@ class MonitoringService(
     private fun updateState(service: MonitoredServiceEntity, result: HttpCheckResult) {
         when (result.result) {
             CheckResultStatus.SUCCESS -> {
+                service.firstFailureAt = null
+                if (service.consecutiveSuccesses == 0) {
+                    service.firstRecoveryAt = result.checkedAt
+                }
                 service.consecutiveFailures = 0
                 service.consecutiveSuccesses++
                 if (service.consecutiveSuccesses >= properties.recoveryThreshold) {
@@ -133,6 +137,10 @@ class MonitoringService(
                 }
             }
             CheckResultStatus.FAILURE -> {
+                service.firstRecoveryAt = null
+                if (service.consecutiveFailures == 0) {
+                    service.firstFailureAt = result.checkedAt
+                }
                 service.consecutiveSuccesses = 0
                 service.consecutiveFailures++
                 if (service.consecutiveFailures >= properties.failureThreshold) {
@@ -141,6 +149,8 @@ class MonitoringService(
                 }
             }
             CheckResultStatus.DEGRADED -> {
+                service.firstFailureAt = null
+                service.firstRecoveryAt = null
                 service.consecutiveFailures = 0
                 service.consecutiveSuccesses = 0
                 if (service.status != ServiceStatus.DOWN) service.status = ServiceStatus.DEGRADED

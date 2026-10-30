@@ -8,3 +8,5 @@ data:
   APP_MONITORING_RECOVERY_THRESHOLD: "2"
   APP_SCHEDULER_POLL_INTERVAL_MS: "1000"
   APP_MONITORING_CLAIM_GRACE_MS: "5000"
+  APP_BUSINESS_SLI_INCIDENT_OPEN_DEADLINE_MS: {{ .Values.businessSli.incidentOpenDeadlineMs | quote }}
+  APP_BUSINESS_SLI_INCIDENT_RESOLVE_DEADLINE_MS: {{ .Values.businessSli.incidentResolveDeadlineMs | quote }}

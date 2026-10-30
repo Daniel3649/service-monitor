@@ -65,5 +65,13 @@ class MonitoredServiceEntity(
 
     @get:JsonIgnore
     @Column(name = "claimed_until")
-    var claimedUntil: Instant? = null
+    var claimedUntil: Instant? = null,
+
+    @field:JsonIgnore
+    @Column(name = "first_failure_at")
+    var firstFailureAt: Instant? = null,
+
+    @field:JsonIgnore
+    @Column(name = "first_recovery_at")
+    var firstRecoveryAt: Instant? = null
 )

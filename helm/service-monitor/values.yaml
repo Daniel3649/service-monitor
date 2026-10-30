@@ -12,6 +12,10 @@ replicas:
   worker: 1
   frontend: 1
 
+businessSli:
+  incidentOpenDeadlineMs: 20000
+  incidentResolveDeadlineMs: 15000
+
 database:
   configMapName: database-config
   existingSecret: database-secrets

@@ -10,6 +10,15 @@ data class ServiceOperationCompleted(
     val operation: ServiceOperation
 )
 
+data class ServiceOperationAttempted(val operation: ServiceOperation)
+
+data class ServiceOperationRejected(val operation: ServiceOperation)
+
+enum class IncidentOperation {
+    OPEN,
+    RESOLVE
+}
+
 class IncidentOpened
 
 class IncidentResolved

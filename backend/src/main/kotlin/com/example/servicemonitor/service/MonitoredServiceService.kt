@@ -8,7 +8,9 @@ import com.example.servicemonitor.entity.MonitoredServiceEntity
 import com.example.servicemonitor.exception.DuplicateMonitoredServiceException
 import com.example.servicemonitor.exception.MonitoredServiceNotFoundException
 import com.example.servicemonitor.metrics.ServiceOperation
+import com.example.servicemonitor.metrics.ServiceOperationAttempted
 import com.example.servicemonitor.metrics.ServiceOperationCompleted
+import com.example.servicemonitor.metrics.ServiceOperationRejected
 import com.example.servicemonitor.repository.MonitoredServicePersistenceErrors
 import com.example.servicemonitor.repository.MonitoredServiceRepository
 import com.fasterxml.jackson.databind.ObjectMapper
@@ -42,7 +44,7 @@ class MonitoredServiceService(
     }
 
     @Transactional
-    fun create(@Valid request: CreateMonitoredServiceRequest): ServiceDetails {
+    fun create(@Valid request: CreateMonitoredServiceRequest): ServiceDetails = measure(ServiceOperation.CREATE) {
         val normalizedRequest = request.copy(
             name = request.name.trim(),
             url = request.url.trim()
@@ -57,11 +59,11 @@ class MonitoredServiceService(
         val saved = save(service)
         events.publishEvent(
             ServiceOperationCompleted(ServiceOperation.CREATE))
-        return saved
+        saved
     }
 
     @Transactional
-    fun update(id: Long, @Valid request: UpdateMonitoredServiceRequest): ServiceDetails {
+    fun update(id: Long, @Valid request: UpdateMonitoredServiceRequest): ServiceDetails = measure(ServiceOperation.UPDATE) {
         val service = repository.findByIdForUpdate(id) ?: throw MonitoredServiceNotFoundException(id)
         val normalizedRequest = request.copy(
             name = request.name.trim(),
@@ -78,17 +80,29 @@ class MonitoredServiceService(
         events.publishEvent(
             ServiceOperationCompleted(ServiceOperation.UPDATE)
         )
-        return saved
+        saved
     }
 
     @Transactional
-    fun delete(id: Long) {
+    fun delete(id: Long): Unit = measure(ServiceOperation.DELETE) {
         val service = findEntityById(id)
         repository.delete(service)
 
         events.publishEvent(
             ServiceOperationCompleted(ServiceOperation.DELETE)
         )
+    }
+
+    private fun <T> measure(operation: ServiceOperation, action: () -> T): T {
+        events.publishEvent(ServiceOperationAttempted(operation))
+        try {
+            return action()
+        } catch (exception: RuntimeException) {
+            if (exception is DuplicateMonitoredServiceException || exception is MonitoredServiceNotFoundException) {
+                events.publishEvent(ServiceOperationRejected(operation))
+            }
+            throw exception
+        }
     }
 
     private fun save(service: MonitoredServiceEntity): ServiceDetails {

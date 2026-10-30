@@ -1,0 +1,151 @@
+package com.example.servicemonitor.metrics
+
+import com.example.servicemonitor.config.BusinessSliProperties
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry
+import io.micrometer.prometheusmetrics.PrometheusConfig
+import io.micrometer.prometheusmetrics.PrometheusMeterRegistry
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
+import org.springframework.transaction.TransactionDefinition
+import org.springframework.transaction.support.AbstractPlatformTransactionManager
+import org.springframework.transaction.support.DefaultTransactionStatus
+import org.springframework.transaction.support.TransactionTemplate
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneId
+import java.time.ZoneOffset
+import java.util.Locale
+import java.util.concurrent.TimeUnit
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertSame
+import kotlin.test.assertTrue
+
+class IncidentOperationMetricsTests {
+    private val registry = SimpleMeterRegistry()
+    private val clock = MutableClock()
+    private val metrics = IncidentOperationMetrics(registry, BusinessSliProperties(), clock)
+    private val transaction = TransactionTemplate(TestTransactionManager())
+
+    @AfterEach
+    fun closeRegistry() = registry.close()
+
+    @ParameterizedTest
+    @CsvSource("OPEN,20000,on_time", "OPEN,20001,late", "RESOLVE,15000,on_time", "RESOLVE,15001,late")
+    fun `latency includes outer transaction completion and deadline is inclusive`(
+        operation: IncidentOperation, elapsedMs: Long, outcome: String
+    ) {
+        val observedAt = clock.instant()
+        transaction.executeWithoutResult {
+            metrics.measure(operation) { IncidentObservation(observedAt) }
+            assertEquals(1.0, attempts(operation))
+            assertEquals(0.0, outcomes(operation, "on_time"))
+            assertEquals(0.0, outcomes(operation, "late"))
+            clock.now = observedAt.plusMillis(elapsedMs)
+        }
+
+        assertEquals(1.0, outcomes(operation, outcome))
+        val timer = registry.get("service.monitor.incident.operation.duration")
+            .tag("operation", label(operation)).timer()
+        assertEquals(1, timer.count())
+        assertEquals(elapsedMs.toDouble(), timer.totalTime(TimeUnit.MILLISECONDS), 0.000001)
+    }
+
+    @Test
+    fun `outer rollback counts error even when the incident write returned successfully`() {
+        transaction.executeWithoutResult { status ->
+            metrics.measure(IncidentOperation.OPEN) { IncidentObservation(clock.instant()) }
+            status.setRollbackOnly()
+        }
+
+        assertEquals(1.0, attempts(IncidentOperation.OPEN))
+        assertEquals(1.0, outcomes(IncidentOperation.OPEN, "error"))
+        assertEquals(0.0, outcomes(IncidentOperation.OPEN, "on_time"))
+        assertEquals(0, registry.get("service.monitor.incident.operation.duration").tag("operation", "open").timer().count())
+    }
+
+    @Test
+    fun `repository failure preserves the exception and contributes to denominator`() {
+        val failure = IllegalStateException("Database unavailable")
+
+        val thrown = assertFailsWith<IllegalStateException> {
+            transaction.executeWithoutResult {
+                metrics.measure(IncidentOperation.RESOLVE) { throw failure }
+            }
+        }
+
+        assertSame(failure, thrown)
+        assertEquals(1.0, attempts(IncidentOperation.RESOLVE))
+        assertEquals(1.0, outcomes(IncidentOperation.RESOLVE, "error"))
+    }
+
+    @Test
+    fun `idempotent operation is classified separately and does not record latency`() {
+        transaction.executeWithoutResult {
+            metrics.measure(IncidentOperation.OPEN) { null }
+        }
+
+        assertEquals(1.0, attempts(IncidentOperation.OPEN))
+        assertEquals(1.0, outcomes(IncidentOperation.OPEN, "not_required"))
+        assertEquals(0.0, outcomes(IncidentOperation.OPEN, "on_time"))
+        assertEquals(0, registry.get("service.monitor.incident.operation.duration").tag("operation", "open").timer().count())
+    }
+
+    @Test
+    fun `missing observation after upgrade is not reported as zero latency or on time`() {
+        transaction.executeWithoutResult {
+            metrics.measure(IncidentOperation.OPEN) { IncidentObservation(null) }
+        }
+
+        assertEquals(1.0, outcomes(IncidentOperation.OPEN, "unobserved"))
+        assertEquals(0.0, outcomes(IncidentOperation.OPEN, "on_time"))
+        assertEquals(0, registry.get("service.monitor.incident.operation.duration").tag("operation", "open").timer().count())
+    }
+
+    @Test
+    fun `Prometheus exports cumulative deadline buckets in seconds`() {
+        val prometheus = PrometheusMeterRegistry(PrometheusConfig.DEFAULT)
+        try {
+            val measurements = IncidentOperationMetrics(prometheus, BusinessSliProperties(), clock)
+            val observedAt = clock.instant()
+            transaction.executeWithoutResult {
+                measurements.measure(IncidentOperation.OPEN) { IncidentObservation(observedAt) }
+                clock.now = observedAt.plusSeconds(20)
+            }
+            transaction.executeWithoutResult {
+                measurements.measure(IncidentOperation.OPEN) { IncidentObservation(observedAt) }
+                clock.now = observedAt.plusSeconds(21)
+            }
+
+            val exported = prometheus.scrape()
+            assertTrue(exported.contains("service_monitor_incident_operation_duration_seconds_bucket{operation=\"open\",le=\"20.0\"} 1"), exported)
+            assertTrue(exported.contains("service_monitor_incident_operation_duration_seconds_count{operation=\"open\"} 2"), exported)
+            assertTrue(exported.contains("service_monitor_incident_operation_outcomes_total{operation=\"open\",outcome=\"late\"} 1"), exported)
+        } finally {
+            prometheus.close()
+        }
+    }
+
+    private fun attempts(operation: IncidentOperation) = registry.get("service.monitor.incident.operation.attempts")
+        .tag("operation", label(operation)).counter().count()
+
+    private fun outcomes(operation: IncidentOperation, outcome: String) = registry.get("service.monitor.incident.operation.outcomes")
+        .tags("operation", label(operation), "outcome", outcome).counter().count()
+
+    private fun label(operation: IncidentOperation) = operation.name.lowercase(Locale.ROOT)
+
+    private class MutableClock(var now: Instant = Instant.parse("2026-10-30T12:00:00Z")) : Clock() {
+        override fun instant(): Instant = now
+        override fun getZone(): ZoneId = ZoneOffset.UTC
+        override fun withZone(zone: ZoneId): Clock = Clock.fixed(now, zone)
+    }
+
+    private class TestTransactionManager : AbstractPlatformTransactionManager() {
+        override fun doGetTransaction(): Any = Any()
+        override fun doBegin(transaction: Any, definition: TransactionDefinition) = Unit
+        override fun doCommit(status: DefaultTransactionStatus) = Unit
+        override fun doRollback(status: DefaultTransactionStatus) = Unit
+    }
+}

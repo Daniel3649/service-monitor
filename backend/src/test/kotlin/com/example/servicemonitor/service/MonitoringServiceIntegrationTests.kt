@@ -111,8 +111,12 @@ class MonitoringServiceIntegrationTests {
     @Test
     fun `DOWN and incident appear at failure threshold and repeated failures do not duplicate incident`() {
         val openedBefore = counter("service.monitor.incidents.opened")
+        val lateBefore = incidentOutcome("open", "late")
+        val durationBefore = incidentDuration("open")
+        val firstFailureAt = now
         val service = createService()
         runCheck(CheckResultStatus.FAILURE)
+        assertEquals(firstFailureAt, reload(service).firstFailureAt)
         runCheck(CheckResultStatus.FAILURE)
         assertEquals(ServiceStatus.UP, reload(service).status)
         assertEquals(0L, incidentRepository.count())
@@ -124,17 +128,25 @@ class MonitoringServiceIntegrationTests {
         assertEquals(3, reload(service).consecutiveFailures)
         assertEquals(thresholdTime, incidentRepository.findAll().single().startedAt)
         assertEquals(openedBefore + 1, counter("service.monitor.incidents.opened"))
+        assertEquals(firstFailureAt, reload(service).firstFailureAt)
+        assertEquals(lateBefore + 1, incidentOutcome("open", "late"))
+        assertEquals(durationBefore + 62.0, incidentDuration("open"))
 
         runCheck(CheckResultStatus.FAILURE)
         assertEquals(4, reload(service).consecutiveFailures)
         assertEquals(1L, incidentRepository.count())
         assertEquals(4L, checkRepository.count())
         assertEquals(openedBefore + 1, counter("service.monitor.incidents.opened"))
+        assertEquals(lateBefore + 1, incidentOutcome("open", "late"))
+        assertEquals(durationBefore + 62.0, incidentDuration("open"))
     }
 
     @Test
     fun `recovery requires consecutive successes and closes incident at threshold`() {
         val resolvedBefore = counter("service.monitor.incidents.resolved")
+        val lateBefore = incidentOutcome("resolve", "late")
+        val durationBefore = incidentDuration("resolve")
+        val firstRecoveryAt = now
         val service = createService(status = ServiceStatus.DOWN, failures = 3)
         openIncident(service)
         runCheck(CheckResultStatus.SUCCESS)
@@ -143,6 +155,7 @@ class MonitoringServiceIntegrationTests {
         assertEquals(0, reload(service).consecutiveFailures)
         assertNull(incidentRepository.findAll().single().resolvedAt)
         assertEquals(resolvedBefore, counter("service.monitor.incidents.resolved"))
+        assertEquals(firstRecoveryAt, reload(service).firstRecoveryAt)
 
         val recoveryTime = now
         runCheck(CheckResultStatus.SUCCESS)
@@ -150,9 +163,12 @@ class MonitoringServiceIntegrationTests {
         assertEquals(2, reload(service).consecutiveSuccesses)
         assertEquals(recoveryTime, incidentRepository.findAll().single().resolvedAt)
         assertEquals(resolvedBefore + 1, counter("service.monitor.incidents.resolved"))
+        assertEquals(lateBefore + 1, incidentOutcome("resolve", "late"))
+        assertEquals(durationBefore + 31.0, incidentDuration("resolve"))
 
         runCheck(CheckResultStatus.SUCCESS)
         assertEquals(resolvedBefore + 1, counter("service.monitor.incidents.resolved"))
+        assertEquals(durationBefore + 31.0, incidentDuration("resolve"))
     }
 
     @Test
@@ -160,6 +176,8 @@ class MonitoringServiceIntegrationTests {
         val service = createService()
         runCheck(CheckResultStatus.FAILURE)
         runCheck(CheckResultStatus.SUCCESS)
+        assertNull(reload(service).firstFailureAt)
+        val newFailureAt = now
         runCheck(CheckResultStatus.FAILURE)
         runCheck(CheckResultStatus.FAILURE)
 
@@ -167,6 +185,8 @@ class MonitoringServiceIntegrationTests {
         assertEquals(2, reload(service).consecutiveFailures)
         assertEquals(0, reload(service).consecutiveSuccesses)
         assertEquals(0L, incidentRepository.count())
+        assertEquals(newFailureAt, reload(service).firstFailureAt)
+        assertNull(reload(service).firstRecoveryAt)
     }
 
     @Test
@@ -193,6 +213,8 @@ class MonitoringServiceIntegrationTests {
         assertEquals(ServiceStatus.DOWN, updated.status)
         assertEquals(0, updated.consecutiveFailures)
         assertEquals(0, updated.consecutiveSuccesses)
+        assertNull(updated.firstFailureAt)
+        assertNull(updated.firstRecoveryAt)
         assertNull(incidentRepository.findAll().single().resolvedAt)
     }
 
@@ -270,6 +292,7 @@ class MonitoringServiceIntegrationTests {
     @Test
     fun `failed incident write rolls back check and state while other services continue`() {
         val openedBefore = counter("service.monitor.incidents.opened")
+        val errorsBefore = incidentOutcome("open", "error")
         val failed = createService("Failed", failures = 2, nextCheckAt = now.minusSeconds(1))
         val healthy = createService("Healthy")
         `when`(httpCheckService.check(anyService())).thenAnswer { invocation ->
@@ -294,6 +317,8 @@ class MonitoringServiceIntegrationTests {
         assertNull(reload(failed).claimedUntil)
         verify(httpCheckService, times(2)).check(anyService())
         assertEquals(openedBefore, counter("service.monitor.incidents.opened"))
+        assertEquals(errorsBefore + 1, incidentOutcome("open", "error"))
+        assertNull(reload(failed).firstFailureAt)
     }
 
     @Test
@@ -331,6 +356,7 @@ class MonitoringServiceIntegrationTests {
     @Test
     fun `rolled back service creation does not increment its counter`() {
         val before = operationCount("create")
+        val attemptsBefore = operationAttempts("create")
 
         TransactionTemplate(transactionManager).executeWithoutResult { transaction ->
             monitoredServiceService.create(CreateMonitoredServiceRequest(
@@ -341,6 +367,7 @@ class MonitoringServiceIntegrationTests {
         }
 
         assertEquals(before, operationCount("create"))
+        assertEquals(attemptsBefore + 1, operationAttempts("create"))
         assertEquals(0L, serviceRepository.count())
     }
 
@@ -348,6 +375,8 @@ class MonitoringServiceIntegrationTests {
     fun `rejected duplicate creation does not increment its counter`() {
         val existing = createService()
         val before = operationCount("create")
+        val attemptsBefore = operationAttempts("create")
+        val rejectedBefore = registry.get("service.monitor.service.operation.rejections").tag("operation", "create").counter().count()
 
         assertFailsWith<DuplicateMonitoredServiceException> {
             monitoredServiceService.create(CreateMonitoredServiceRequest(
@@ -356,6 +385,8 @@ class MonitoringServiceIntegrationTests {
         }
 
         assertEquals(before, operationCount("create"))
+        assertEquals(attemptsBefore + 1, operationAttempts("create"))
+        assertEquals(rejectedBefore + 1, registry.get("service.monitor.service.operation.rejections").tag("operation", "create").counter().count())
         assertEquals(1L, serviceRepository.count())
     }
 
@@ -553,6 +584,15 @@ class MonitoringServiceIntegrationTests {
 
     private fun operationCount(operation: String) = registry.get("service.monitor.service.operations")
         .tag("operation", operation).counter().count()
+
+    private fun operationAttempts(operation: String) = registry.get("service.monitor.service.operation.attempts")
+        .tag("operation", operation).counter().count()
+
+    private fun incidentOutcome(operation: String, outcome: String) = registry.get("service.monitor.incident.operation.outcomes")
+        .tags("operation", operation, "outcome", outcome).counter().count()
+
+    private fun incidentDuration(operation: String) = registry.get("service.monitor.incident.operation.duration")
+        .tag("operation", operation).timer().totalTime(TimeUnit.SECONDS)
 
     private fun anyService(): MonitoredServiceEntity =
         any(MonitoredServiceEntity::class.java) ?: MonitoredServiceEntity()

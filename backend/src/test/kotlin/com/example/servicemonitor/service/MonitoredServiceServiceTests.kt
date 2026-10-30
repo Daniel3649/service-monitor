@@ -5,12 +5,16 @@ import com.example.servicemonitor.dto.request.UpdateMonitoredServiceRequest
 import com.example.servicemonitor.entity.MonitoredServiceEntity
 import com.example.servicemonitor.entity.ServiceStatus
 import com.example.servicemonitor.exception.DuplicateMonitoredServiceException
+import com.example.servicemonitor.exception.MonitoredServiceNotFoundException
 import com.example.servicemonitor.metrics.ServiceOperation
+import com.example.servicemonitor.metrics.ServiceMonitorMetrics
 import com.example.servicemonitor.metrics.ServiceOperationCompleted
 import com.example.servicemonitor.repository.MonitoredServiceRepository
 import jakarta.validation.ConstraintViolationException
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import org.hibernate.exception.ConstraintViolationException as DatabaseConstraintViolationException
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
@@ -42,9 +46,11 @@ import kotlin.test.assertTrue
 class MonitoredServiceServiceTests {
     private val repository = mock(MonitoredServiceRepository::class.java)
     private val completedOperations = mutableListOf<ServiceOperation>()
+    private val registry = SimpleMeterRegistry()
     private val runner = ApplicationContextRunner()
         .withConfiguration(AutoConfigurations.of(JacksonAutoConfiguration::class.java, ValidationAutoConfiguration::class.java))
-        .withUserConfiguration(MonitoredServiceService::class.java)
+        .withUserConfiguration(MonitoredServiceService::class.java, ServiceMonitorMetrics::class.java)
+        .withBean(io.micrometer.core.instrument.MeterRegistry::class.java, { registry })
         .withBean(MonitoredServiceRepository::class.java, { repository })
         .withInitializer { context ->
             context.addApplicationListener(ApplicationListener<ApplicationEvent> { event ->
@@ -55,6 +61,23 @@ class MonitoredServiceServiceTests {
                 }
             })
         }
+
+    @AfterEach
+    fun closeRegistry() = registry.close()
+
+    @Test
+    fun `missing service is counted as a rejected update or delete`() = withService { service ->
+        assertFailsWith<MonitoredServiceNotFoundException> {
+            service.update(404, UpdateMonitoredServiceRequest(name = "Missing", url = "https://missing.example"))
+        }
+        assertFailsWith<MonitoredServiceNotFoundException> { service.delete(404) }
+
+        for (operation in listOf("update", "delete")) {
+            assertEquals(1.0, attempts(operation))
+            assertEquals(1.0, rejections(operation))
+        }
+        assertTrue(completedOperations.isEmpty())
+    }
 
     @Test
     fun `create persists custom settings and initializes monitoring state`() = withService { service ->
@@ -85,6 +108,8 @@ class MonitoredServiceServiceTests {
         assertEquals(7L, response.id)
         assertEquals(saved.nextCheckAt, response.nextCheckAt)
         assertEquals(listOf(ServiceOperation.CREATE), completedOperations)
+        assertEquals(1.0, attempts("create"))
+        assertEquals(0.0, rejections("create"))
     }
 
     @Test
@@ -143,6 +168,8 @@ class MonitoredServiceServiceTests {
         assertEquals(previousUpdatedAt, existing.updatedAt)
         verify(repository, never()).saveAndFlush(any(MonitoredServiceEntity::class.java))
         assertTrue(completedOperations.isEmpty())
+        assertEquals(1.0, attempts("update"))
+        assertEquals(1.0, rejections("update"))
     }
 
     @ParameterizedTest
@@ -154,6 +181,8 @@ class MonitoredServiceServiceTests {
         assertFailsWith<ConstraintViolationException> { service.update(7, update) }
         verifyNoInteractions(repository)
         assertTrue(completedOperations.isEmpty())
+        assertEquals(0.0, attempts("create"))
+        assertEquals(0.0, attempts("update"))
     }
 
     @Test
@@ -171,7 +200,15 @@ class MonitoredServiceServiceTests {
         verify(repository).existsByName("API")
         verify(repository).existsByUrl("https://example.com")
         assertTrue(completedOperations.isEmpty())
+        assertEquals(1.0, attempts("create"))
+        assertEquals(0.0, rejections("create"))
     }
+
+    private fun attempts(operation: String) = registry.get("service.monitor.service.operation.attempts")
+        .tag("operation", operation).counter().count()
+
+    private fun rejections(operation: String) = registry.get("service.monitor.service.operation.rejections")
+        .tag("operation", operation).counter().count()
 
     private fun withService(assertions: (MonitoredServiceService) -> Unit) {
         runner.run { context ->
