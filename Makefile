@@ -6,11 +6,13 @@
 .PHONY: victoria-logs-port-forward grafana-port-forward grafana-credentials
 .PHONY: build-prober restart-prober prober-test prober-port-forward prober-logs
 .PHONY: slo-test
+.PHONY: grafana-dashboard grafana-dashboard-test grafana-integration-test grafana-template
 
 APP_VERSION ?= 0.0.1
 REPLICAS ?= 3
 HELM_TIMEOUT ?= 10m
 APP_ENV ?= local
+GRAFANA_CHART_VERSION ?= 14.2.0
 
 build-deploy:
 	$(MAKE) build
@@ -139,9 +141,29 @@ vector-deploy:
 
 grafana-deploy:
 	helm upgrade --install grafana grafana-community/grafana \
+		--version "$(GRAFANA_CHART_VERSION)" \
 		-n logging --create-namespace \
 		-f helm/logging/grafana-values.yaml \
+		--set-file dashboards.service-monitor.business-slo.json=monitoring/grafana/service-monitor-business-slo.json \
 		--wait --timeout "$(HELM_TIMEOUT)"
+
+grafana-dashboard:
+	node monitoring/grafana/build-dashboard.mjs
+
+grafana-dashboard-test:
+	node --test monitoring/tests/grafana-dashboard.test.mjs
+
+grafana-integration-test:
+	@test -n "$$GRAFANA_TEST_URL" -a -n "$$GRAFANA_TEST_VM_URL" || \
+		{ printf 'Set GRAFANA_TEST_URL and GRAFANA_TEST_VM_URL to isolated test services\n' >&2; exit 1; }
+	node --test monitoring/tests/grafana-integration.test.mjs
+
+grafana-template:
+	helm template grafana grafana-community/grafana \
+		--version "$(GRAFANA_CHART_VERSION)" \
+		-n logging \
+		-f helm/logging/grafana-values.yaml \
+		--set-file dashboards.service-monitor.business-slo.json=monitoring/grafana/service-monitor-business-slo.json
 
 victoria-metrics-deploy:
 	helm upgrade --install vm vm/victoria-metrics-single \
