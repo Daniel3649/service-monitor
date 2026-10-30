@@ -110,6 +110,7 @@ class MonitoredServiceServiceTests {
         assertEquals(listOf(ServiceOperation.CREATE), completedOperations)
         assertEquals(1.0, attempts("create"))
         assertEquals(0.0, rejections("create"))
+        assertEquals(0.0, failures("create"))
     }
 
     @Test
@@ -170,6 +171,7 @@ class MonitoredServiceServiceTests {
         assertTrue(completedOperations.isEmpty())
         assertEquals(1.0, attempts("update"))
         assertEquals(1.0, rejections("update"))
+        assertEquals(0.0, failures("update"))
     }
 
     @ParameterizedTest
@@ -202,12 +204,16 @@ class MonitoredServiceServiceTests {
         assertTrue(completedOperations.isEmpty())
         assertEquals(1.0, attempts("create"))
         assertEquals(0.0, rejections("create"))
+        assertEquals(1.0, failures("create"))
     }
 
     private fun attempts(operation: String) = registry.get("service.monitor.service.operation.attempts")
         .tag("operation", operation).counter().count()
 
     private fun rejections(operation: String) = registry.get("service.monitor.service.operation.rejections")
+        .tag("operation", operation).counter().count()
+
+    private fun failures(operation: String) = registry.get("service.monitor.service.operation.failures")
         .tag("operation", operation).counter().count()
 
     private fun withService(assertions: (MonitoredServiceService) -> Unit) {

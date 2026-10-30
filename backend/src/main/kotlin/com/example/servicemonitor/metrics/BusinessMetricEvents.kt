@@ -14,6 +14,8 @@ data class ServiceOperationAttempted(val operation: ServiceOperation)
 
 data class ServiceOperationRejected(val operation: ServiceOperation)
 
+data class ServiceOperationFailed(val operation: ServiceOperation)
+
 enum class IncidentOperation {
     OPEN,
     RESOLVE

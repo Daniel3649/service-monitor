@@ -10,6 +10,7 @@ import com.example.servicemonitor.exception.MonitoredServiceNotFoundException
 import com.example.servicemonitor.metrics.ServiceOperation
 import com.example.servicemonitor.metrics.ServiceOperationAttempted
 import com.example.servicemonitor.metrics.ServiceOperationCompleted
+import com.example.servicemonitor.metrics.ServiceOperationFailed
 import com.example.servicemonitor.metrics.ServiceOperationRejected
 import com.example.servicemonitor.repository.MonitoredServicePersistenceErrors
 import com.example.servicemonitor.repository.MonitoredServiceRepository
@@ -100,6 +101,8 @@ class MonitoredServiceService(
         } catch (exception: RuntimeException) {
             if (exception is DuplicateMonitoredServiceException || exception is MonitoredServiceNotFoundException) {
                 events.publishEvent(ServiceOperationRejected(operation))
+            } else {
+                events.publishEvent(ServiceOperationFailed(operation))
             }
             throw exception
         }

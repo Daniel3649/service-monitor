@@ -357,6 +357,7 @@ class MonitoringServiceIntegrationTests {
     fun `rolled back service creation does not increment its counter`() {
         val before = operationCount("create")
         val attemptsBefore = operationAttempts("create")
+        val failuresBefore = operationFailures("create")
 
         TransactionTemplate(transactionManager).executeWithoutResult { transaction ->
             monitoredServiceService.create(CreateMonitoredServiceRequest(
@@ -368,6 +369,7 @@ class MonitoringServiceIntegrationTests {
 
         assertEquals(before, operationCount("create"))
         assertEquals(attemptsBefore + 1, operationAttempts("create"))
+        assertEquals(failuresBefore + 1, operationFailures("create"))
         assertEquals(0L, serviceRepository.count())
     }
 
@@ -376,6 +378,7 @@ class MonitoringServiceIntegrationTests {
         val existing = createService()
         val before = operationCount("create")
         val attemptsBefore = operationAttempts("create")
+        val failuresBefore = operationFailures("create")
         val rejectedBefore = registry.get("service.monitor.service.operation.rejections").tag("operation", "create").counter().count()
 
         assertFailsWith<DuplicateMonitoredServiceException> {
@@ -386,6 +389,7 @@ class MonitoringServiceIntegrationTests {
 
         assertEquals(before, operationCount("create"))
         assertEquals(attemptsBefore + 1, operationAttempts("create"))
+        assertEquals(failuresBefore, operationFailures("create"))
         assertEquals(rejectedBefore + 1, registry.get("service.monitor.service.operation.rejections").tag("operation", "create").counter().count())
         assertEquals(1L, serviceRepository.count())
     }
@@ -586,6 +590,9 @@ class MonitoringServiceIntegrationTests {
         .tag("operation", operation).counter().count()
 
     private fun operationAttempts(operation: String) = registry.get("service.monitor.service.operation.attempts")
+        .tag("operation", operation).counter().count()
+
+    private fun operationFailures(operation: String) = registry.get("service.monitor.service.operation.failures")
         .tag("operation", operation).counter().count()
 
     private fun incidentOutcome(operation: String, outcome: String) = registry.get("service.monitor.incident.operation.outcomes")

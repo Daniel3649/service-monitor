@@ -5,6 +5,7 @@
 .PHONY: logging-deploy victoria-logs-deploy vector-deploy grafana-deploy logging-pods
 .PHONY: victoria-logs-port-forward grafana-port-forward grafana-credentials
 .PHONY: build-prober restart-prober prober-test prober-port-forward prober-logs
+.PHONY: slo-test
 
 APP_VERSION ?= 0.0.1
 REPLICAS ?= 3
@@ -107,6 +108,11 @@ build-prober:
 
 prober-test:
 	cd prober && npm test
+
+slo-test:
+	@test -n "$$SLO_TEST_VM_URL" || \
+		{ printf 'Set SLO_TEST_VM_URL to an isolated test VictoriaMetrics URL\n' >&2; exit 1; }
+	node --test monitoring/tests/business-slo.test.mjs
 
 prober-port-forward:
 	kubectl -n service-monitor port-forward svc/business-prober 9500:9500

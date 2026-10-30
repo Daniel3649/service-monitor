@@ -1,0 +1,80 @@
+# Copy this entire query into VictoriaMetrics vmui. Change only the final output name.
+# All SLI values are fractions (0..1); report_sla_pct is a percentage (0..100).
+# Application SLIs and synthetic SLIs use separate, internally consistent populations.
+WITH (
+  ratio(good, total) = (good / total) and (total > 0) and (good >= 0) and (good <= total),
+  pass(value) = (value >= bool 0.99) or on() vector(0),
+  inc(metric_name, app_name) = sum(increase({
+    __name__=metric_name, application=app_name,
+    namespace="service-monitor", job="service-monitor-pods"
+  }[5m])),
+  incident_outcomes(op, result) = sum(increase(service_monitor_incident_operation_outcomes_total{
+    application="service-monitor-worker", namespace="service-monitor", job="service-monitor-pods",
+    operation=op, outcome=~result
+  }[5m])),
+  probe_outcomes(scenarios, results) = sum(increase(service_monitor_business_probe_scenario_outcomes_total{
+    application="service-monitor-business-prober", namespace="service-monitor", job="service-monitor-pods",
+    scenario=~scenarios, outcome=~results
+  }[5m])),
+
+  app_crud_good = inc("service_monitor_service_operations_total", "service-monitor-app"),
+  app_crud_bad = inc("service_monitor_service_operation_failures_total", "service-monitor-app"),
+  app_crud = ratio(app_crud_good, app_crud_good + app_crud_bad),
+  app_opened = inc("service_monitor_incidents_opened_total", "service-monitor-worker"),
+  app_open = ratio(
+    app_opened - incident_outcomes("open", "late|unobserved"),
+    app_opened + incident_outcomes("open", "error")
+  ),
+  app_resolved = inc("service_monitor_incidents_resolved_total", "service-monitor-worker"),
+  app_resolve = ratio(
+    app_resolved - incident_outcomes("resolve", "late|unobserved"),
+    app_resolved + incident_outcomes("resolve", "error")
+  ),
+
+  probe_crud = ratio(probe_outcomes("create|update|delete", "on_time"),
+    probe_outcomes("create|update|delete", "on_time|timeout|error")),
+  probe_open = ratio(probe_outcomes("incident_open", "on_time"),
+    probe_outcomes("incident_open", "on_time|timeout|error")),
+  probe_resolve = ratio(probe_outcomes("incident_resolve", "on_time"),
+    probe_outcomes("incident_resolve", "on_time|timeout|error")),
+  probe_api_total = inc("service_monitor_business_probe_api_checks_total", "service-monitor-business-prober"),
+  probe_api = ratio(
+    sum(increase(service_monitor_business_probe_api_checks_total{
+      application="service-monitor-business-prober", namespace="service-monitor", job="service-monitor-pods",
+      outcome="on_time"
+    }[5m])), probe_api_total
+  ),
+
+  probe_up = (max(default_rollup(up{
+    namespace="service-monitor", job="service-monitor-pods", app="business-prober"
+  }[60s])) == bool 1) or on() vector(0),
+  api_fresh = ((time() - max(default_rollup(service_monitor_business_probe_api_last_finished_timestamp_seconds{
+    application="service-monitor-business-prober", namespace="service-monitor", job="service-monitor-pods"
+  }[60s]))) <= bool 60) or on() vector(0),
+  scenarios_fresh = (sum((time() - max by (scenario) (
+    default_rollup(service_monitor_business_probe_scenario_last_finished_timestamp_seconds{
+      application="service-monitor-business-prober", namespace="service-monitor", job="service-monitor-pods",
+      scenario=~"create|update|delete|incident_open|incident_resolve"
+    }[60s])
+  )) <= bool 180) == bool 5) or on() vector(0),
+
+  good_crud = pass(probe_crud),
+  good_open = pass(probe_open),
+  good_resolve = pass(probe_resolve),
+  coverage = probe_up * api_fresh * scenarios_fresh,
+  good_minute = good_crud * good_open * good_resolve * pass(probe_api) * coverage,
+  report_points = count_over_time(good_minute[1h:1m]),
+  good_points = sum_over_time(good_minute[1h:1m]),
+  bad_points = report_points - good_points,
+  report_sla_pct = 100 * good_points / report_points,
+  report_ready = ((time() - min(tfirst_over_time(up{
+    namespace="service-monitor", job="service-monitor-pods", app="business-prober"
+  }[65m]))) >= bool 3885) or on() vector(0),
+  sla_met = (report_sla_pct >= bool 95) and (report_ready == 1),
+  budget_remaining_minutes = (0.05 * report_points - bad_points) and (report_ready == 1),
+  budget_remaining_pct = 100 * budget_remaining_minutes / (0.05 * report_points)
+)
+# Output: app_crud, app_open, app_resolve, probe_crud, probe_open, probe_resolve,
+# probe_api, coverage, good_minute, report_sla_pct, report_ready, sla_met,
+# report_points, bad_points, budget_remaining_minutes, budget_remaining_pct
+report_sla_pct

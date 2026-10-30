@@ -31,6 +31,14 @@ class ServiceMonitorMetrics(registry: MeterRegistry) {
                 .register(registry)
         }
 
+    private val serviceOperationFailures =
+        ServiceOperation.entries.associateWith { operation ->
+            Counter.builder("service.monitor.service.operation.failures")
+                .description("Technical failures of monitored service operations, including rolled back completed operations")
+                .tag("operation", operation.name.lowercase(Locale.ROOT))
+                .register(registry)
+        }
+
     private val serviceOperations =
         ServiceOperation.entries.associateWith { operation ->
             Counter.builder("service.monitor.service.operations")
@@ -65,6 +73,16 @@ class ServiceMonitorMetrics(registry: MeterRegistry) {
     @EventListener
     fun onServiceOperationRejected(event: ServiceOperationRejected) {
         serviceOperationRejections.getValue(event.operation).increment()
+    }
+
+    @EventListener
+    fun onServiceOperationFailed(event: ServiceOperationFailed) {
+        serviceOperationFailures.getValue(event.operation).increment()
+    }
+
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_ROLLBACK)
+    fun onServiceOperationRolledBack(event: ServiceOperationCompleted) {
+        serviceOperationFailures.getValue(event.operation).increment()
     }
 
     @TransactionalEventListener(
