@@ -28,6 +28,9 @@ management:
           include: readinessState,db
 
 app:
+  demo:
+    enabled: ${APP_DEMO_ENABLED:false}
+    crud-failures: ${APP_DEMO_CRUD_FAILURES:false}
   scheduler:
     enabled: false
 

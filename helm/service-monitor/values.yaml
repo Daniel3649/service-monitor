@@ -17,6 +17,10 @@ businessSli:
   incidentOpenDeadlineMs: 20000
   incidentResolveDeadlineMs: 15000
 
+demo:
+  enabled: false
+  crudFailures: false
+
 prober:
   enabled: true
   apiBaseUrl: "http://traefik.kube-system.svc.cluster.local"

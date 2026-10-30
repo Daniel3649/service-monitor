@@ -6,6 +6,8 @@ import io.micrometer.core.instrument.Counter
 import io.micrometer.core.instrument.MeterRegistry
 import io.micrometer.core.instrument.Timer
 import org.springframework.context.event.EventListener
+import org.springframework.core.Ordered
+import org.springframework.core.annotation.Order
 import org.springframework.stereotype.Component
 import org.springframework.transaction.event.TransactionPhase
 import org.springframework.transaction.event.TransactionalEventListener
@@ -66,6 +68,7 @@ class ServiceMonitorMetrics(registry: MeterRegistry) {
         }
 
     @EventListener
+    @Order(Ordered.HIGHEST_PRECEDENCE)
     fun onServiceOperationAttempted(event: ServiceOperationAttempted) {
         serviceOperationAttempts.getValue(event.operation).increment()
     }

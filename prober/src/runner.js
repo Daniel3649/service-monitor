@@ -159,6 +159,14 @@ export class Runner {
               return this.waitForResolved(serviceId, incident.id, signal);
             });
             success &&= resolved.ok;
+            if (!resolved.ok && resolved.outcome === 'timeout' && !this.shutdownSignal?.aborted) {
+              try {
+                await this.waitForResolved(serviceId, incident.id, this.deadline(this.config.settleTimeoutMs));
+                this.log('late_recovery_observed', { service_id: serviceId, incident_id: incident.id });
+              } catch (error) {
+                this.log('recovery_not_observed', { service_id: serviceId, message: error.message });
+              }
+            }
           } else {
             this.metrics.skip('incident_resolve');
           }

@@ -95,8 +95,8 @@ class MonitoredServiceService(
     }
 
     private fun <T> measure(operation: ServiceOperation, action: () -> T): T {
-        events.publishEvent(ServiceOperationAttempted(operation))
         try {
+            events.publishEvent(ServiceOperationAttempted(operation))
             return action()
         } catch (exception: RuntimeException) {
             if (exception is DuplicateMonitoredServiceException || exception is MonitoredServiceNotFoundException) {

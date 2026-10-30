@@ -117,6 +117,20 @@ test('another resolved incident cannot satisfy recovery of the original incident
   assert.equal(f.metrics.scenarios.get('delete').outcomes.on_time, 1);
 });
 
+test('late recovery remains a timeout while its eventual completion is observed before cleanup', async () => {
+  const f = fixture({ settleTimeoutMs: 100 });
+  f.flags.wrongRecovery = true;
+  const finish = f.metrics.finish.bind(f.metrics);
+  f.metrics.finish = (name, outcome, elapsed) => {
+    finish(name, outcome, elapsed);
+    if (name === 'incident_resolve' && outcome === 'timeout') f.flags.wrongRecovery = false;
+  };
+  assert.equal(await f.runner.runCycle(), false);
+  assert.deepEqual(f.metrics.scenarios.get('incident_resolve').outcomes, { on_time: 0, timeout: 1, error: 0 });
+  assert.equal(f.metrics.scenarios.get('delete').outcomes.on_time, 1);
+  assert.equal(f.services.size, 0);
+});
+
 test('update returning old data is an error and does not start an outage', async () => {
   const f = fixture();
   f.flags.wrongUpdate = true;
