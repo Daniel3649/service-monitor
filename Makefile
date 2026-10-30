@@ -4,6 +4,7 @@
 .PHONY: helm-repos traefik-deploy helm-lint helm-template
 .PHONY: logging-deploy victoria-logs-deploy vector-deploy grafana-deploy logging-pods
 .PHONY: victoria-logs-port-forward grafana-port-forward grafana-credentials
+.PHONY: build-prober restart-prober prober-test prober-port-forward prober-logs
 
 APP_VERSION ?= 0.0.1
 REPLICAS ?= 3
@@ -77,11 +78,18 @@ restart:
 	kubectl -n service-monitor rollout status deployment/app-deployment --timeout=180s
 	kubectl -n service-monitor rollout status deployment/worker-deployment --timeout=180s
 	kubectl -n service-monitor rollout status deployment/frontend-deployment --timeout=180s
+	$(MAKE) restart-prober
+
+restart-prober:
+	@if kubectl -n service-monitor get deployment/business-prober-deployment >/dev/null 2>&1; then \
+		kubectl -n service-monitor rollout restart deployment/business-prober-deployment && \
+		kubectl -n service-monitor rollout status deployment/business-prober-deployment --timeout=180s; \
+	fi
 
 app-port-forward:
 	kubectl -n kube-system port-forward svc/traefik 8080:80
 
-build: build-app build-migrate build-frontend
+build: build-app build-migrate build-frontend build-prober
 
 build-app:
 	APP_VERSION="$(APP_VERSION)" bash scripts/build.sh app
@@ -93,6 +101,18 @@ build-migrate:
 
 build-frontend:
 	APP_VERSION="$(APP_VERSION)" bash scripts/build.sh frontend
+
+build-prober:
+	APP_VERSION="$(APP_VERSION)" bash scripts/build.sh prober
+
+prober-test:
+	cd prober && npm test
+
+prober-port-forward:
+	kubectl -n service-monitor port-forward svc/business-prober 9500:9500
+
+prober-logs:
+	kubectl -n service-monitor logs deployment/business-prober-deployment --follow
 
 logging-deploy:
 	$(MAKE) victoria-logs-deploy

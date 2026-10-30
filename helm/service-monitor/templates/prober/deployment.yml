@@ -1,0 +1,82 @@
+{{- if .Values.prober.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: business-prober-deployment
+  namespace: {{ .Release.Namespace }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: business-prober
+  template:
+    metadata:
+      labels:
+        app: business-prober
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: {{ .Values.prober.port | quote }}
+        prometheus.io/path: "/metrics"
+    spec:
+      terminationGracePeriodSeconds: 15
+      containers:
+        - name: business-prober
+          image: "{{ .Values.images.prober }}:{{ .Values.imageTag }}"
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.prober.port }}
+          env:
+            - name: PROBER_PORT
+              value: {{ .Values.prober.port | quote }}
+            - name: PROBER_API_BASE_URL
+              value: {{ .Values.prober.apiBaseUrl | quote }}
+            - name: PROBER_TARGET_BASE_URL
+              value: {{ printf "http://business-prober.%s.svc.cluster.local:%v" .Release.Namespace .Values.prober.port | quote }}
+            - name: PROBER_REQUEST_TIMEOUT_MS
+              value: {{ .Values.prober.requestTimeoutMs | quote }}
+            - name: PROBER_CRUD_DEADLINE_MS
+              value: {{ .Values.prober.crudDeadlineMs | quote }}
+            - name: PROBER_OPEN_DEADLINE_MS
+              value: {{ .Values.businessSli.incidentOpenDeadlineMs | quote }}
+            - name: PROBER_RESOLVE_DEADLINE_MS
+              value: {{ .Values.businessSli.incidentResolveDeadlineMs | quote }}
+            - name: PROBER_SETTLE_TIMEOUT_MS
+              value: {{ .Values.prober.settleTimeoutMs | quote }}
+            - name: PROBER_POLL_INTERVAL_MS
+              value: {{ .Values.prober.pollIntervalMs | quote }}
+            - name: PROBER_API_CHECK_INTERVAL_MS
+              value: {{ .Values.prober.apiCheckIntervalMs | quote }}
+            - name: PROBER_CYCLE_INTERVAL_MS
+              value: {{ .Values.prober.cycleIntervalMs | quote }}
+            - name: PROBER_SERVICE_CHECK_INTERVAL_SECONDS
+              value: {{ .Values.prober.serviceCheckIntervalSeconds | quote }}
+            - name: PROBER_SERVICE_TIMEOUT_MS
+              value: {{ .Values.prober.serviceTimeoutMs | quote }}
+            - name: PROBER_SERVICE_MAX_RESPONSE_TIME_MS
+              value: {{ .Values.prober.serviceMaxResponseTimeMs | quote }}
+          resources:
+            requests:
+              cpu: 25m
+              memory: 48Mi
+            limits:
+              memory: 128Mi
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+{{- end }}

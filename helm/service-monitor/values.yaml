@@ -4,6 +4,7 @@ images:
   backend: service-monitor
   migrations: service-monitor-migrations
   frontend: service-monitor-frontend
+  prober: service-monitor-business-prober
 
 imagePullPolicy: IfNotPresent
 
@@ -15,6 +16,20 @@ replicas:
 businessSli:
   incidentOpenDeadlineMs: 20000
   incidentResolveDeadlineMs: 15000
+
+prober:
+  enabled: true
+  apiBaseUrl: "http://traefik.kube-system.svc.cluster.local"
+  port: 9500
+  requestTimeoutMs: 2000
+  crudDeadlineMs: 5000
+  settleTimeoutMs: 20000
+  pollIntervalMs: 500
+  apiCheckIntervalMs: 5000
+  cycleIntervalMs: 30000
+  serviceCheckIntervalSeconds: 5
+  serviceTimeoutMs: 1000
+  serviceMaxResponseTimeMs: 500
 
 database:
   configMapName: database-config

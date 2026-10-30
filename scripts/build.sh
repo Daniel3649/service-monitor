@@ -27,6 +27,11 @@ build_frontend() {
   docker build -t "service-monitor-frontend:$app_version" ./frontend
 }
 
+build_prober() {
+  printf 'Building business prober image for version %s...\n' "$app_version"
+  docker build -t "service-monitor-business-prober:$app_version" ./prober
+}
+
 if [[ $# -gt 1 ]]; then
   printf 'Expected a single build stage.\n' >&2
   exit 2
@@ -34,9 +39,9 @@ fi
 
 build_stage="${1:-all}"
 case "$build_stage" in
-  all|app|worker|migrate|frontend) ;;
+  all|app|worker|migrate|frontend|prober) ;;
   *)
-    printf 'Usage: %s [all|app|worker|migrate|frontend]\n' "$0" >&2
+    printf 'Usage: %s [all|app|worker|migrate|frontend|prober]\n' "$0" >&2
     exit 2
     ;;
 esac
@@ -50,11 +55,13 @@ case "$build_stage" in
     build_app
     build_migrate
     build_frontend
+    build_prober
     ;;
   app) build_app ;;
   worker) build_worker ;;
   migrate) build_migrate ;;
   frontend) build_frontend ;;
+  prober) build_prober ;;
 esac
 
 printf 'Build completed successfully for version %s.\n' "$app_version"

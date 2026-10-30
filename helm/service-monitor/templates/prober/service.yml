@@ -1,0 +1,15 @@
+{{- if .Values.prober.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: business-prober
+  namespace: {{ .Release.Namespace }}
+spec:
+  type: ClusterIP
+  selector:
+    app: business-prober
+  ports:
+    - name: http
+      port: {{ .Values.prober.port }}
+      targetPort: http
+{{- end }}
