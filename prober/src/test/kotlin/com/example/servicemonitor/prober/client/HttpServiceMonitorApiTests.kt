@@ -1,5 +1,14 @@
-package com.example.servicemonitor.prober
+package com.example.servicemonitor.prober.client
 
+import com.example.servicemonitor.prober.client.model.MonitoredService
+import com.example.servicemonitor.prober.client.model.ServiceStatus
+import com.example.servicemonitor.prober.config.ProberConfig
+import com.example.servicemonitor.prober.http.ControlledTarget
+import com.example.servicemonitor.prober.http.ProbeHttpServer
+import com.example.servicemonitor.prober.measurement.Deadline
+import com.example.servicemonitor.prober.measurement.ProbeFailure
+import com.example.servicemonitor.prober.measurement.ProbeOutcome
+import com.example.servicemonitor.prober.observability.ProbeMetrics
 import com.sun.net.httpserver.HttpServer
 import org.junit.jupiter.api.Test
 import java.net.InetSocketAddress

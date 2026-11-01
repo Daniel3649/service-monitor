@@ -1,5 +1,14 @@
-package com.example.servicemonitor.prober
+package com.example.servicemonitor.prober.scenario
 
+import com.example.servicemonitor.prober.client.ServiceMonitorApi
+import com.example.servicemonitor.prober.client.model.Incident
+import com.example.servicemonitor.prober.client.model.MonitoredService
+import com.example.servicemonitor.prober.client.model.ServiceSettings
+import com.example.servicemonitor.prober.client.model.ServiceStatus
+import com.example.servicemonitor.prober.http.ControlledTarget
+import com.example.servicemonitor.prober.measurement.Deadline
+import com.example.servicemonitor.prober.measurement.ProbeFailure
+import com.example.servicemonitor.prober.measurement.ProbeOutcome
 import java.time.Instant
 import kotlin.test.assertFalse
 

@@ -1,4 +1,7 @@
-package com.example.servicemonitor.prober
+package com.example.servicemonitor.prober.observability
+
+import com.example.servicemonitor.prober.measurement.ProbeOutcome
+import com.example.servicemonitor.prober.measurement.ProbeScenario
 
 class ProbeMetrics {
     private class ScenarioMeasurements {

@@ -1,4 +1,4 @@
-package com.example.servicemonitor.prober
+package com.example.servicemonitor.prober.config
 
 import java.net.URI
 

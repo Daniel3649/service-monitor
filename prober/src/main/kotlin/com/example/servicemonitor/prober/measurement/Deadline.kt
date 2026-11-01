@@ -1,4 +1,4 @@
-package com.example.servicemonitor.prober
+package com.example.servicemonitor.prober.measurement
 
 import java.util.concurrent.TimeUnit
 

@@ -1,5 +1,14 @@
-package com.example.servicemonitor.prober
+package com.example.servicemonitor.prober.scenario
 
+import com.example.servicemonitor.prober.client.model.MonitoredService
+import com.example.servicemonitor.prober.client.model.ServiceStatus
+import com.example.servicemonitor.prober.config.ProberConfig
+import com.example.servicemonitor.prober.http.ControlledTarget
+import com.example.servicemonitor.prober.measurement.ProbeOutcome
+import com.example.servicemonitor.prober.measurement.ProbeScenario
+import com.example.servicemonitor.prober.measurement.ScenarioRecorder
+import com.example.servicemonitor.prober.observability.ProbeLogger
+import com.example.servicemonitor.prober.observability.ProbeMetrics
 import org.junit.jupiter.api.Test
 import kotlin.test.*
 
@@ -14,10 +23,12 @@ private class ProbeFixture {
     val api = FakeServiceMonitorApi(target)
     var onEvent = ProbeLogger.NONE
     val events = mutableListOf<String>()
-    val probe = BusinessProbe(config, api, metrics, target) { event, fields ->
+    val logger = ProbeLogger { event, fields ->
         events += event
         onEvent.write(event, fields)
     }
+    val probe = BusinessProbe(config, api, metrics, target, logger)
+    val availability = ApiAvailabilityProbe(api, metrics, logger)
 
     fun outcomes(scenario: ProbeScenario, outcome: ProbeOutcome) = metrics.sample("scenario_outcomes_total",
         ",scenario=\"${scenario.label}\",outcome=\"${outcome.label}\"")
@@ -94,7 +105,7 @@ class BusinessProbeTests {
         val fixture = ProbeFixture()
         fixture.api.unavailable = true
         assertFalse(fixture.probe.runCycle())
-        fixture.probe.checkApiAvailability()
+        fixture.availability.check()
         assertEquals(1.0, fixture.outcomes(ProbeScenario.CREATE_SERVICE, ProbeOutcome.ERROR))
         assertEquals(1.0, fixture.metrics.sample("api_checks_total", ",outcome=\"error\""))
         assertEquals(1.0, fixture.skipped(ProbeScenario.OPEN_INCIDENT))
@@ -107,7 +118,7 @@ class BusinessProbeTests {
         fixture.api.services[2] = owned
         fixture.api.services[3] = owned.copy(id = 3, url = "https://example.com")
         fixture.api.services[4] = owned.copy(id = 4, name = "User service")
-        fixture.probe.deleteLeftoverTestServices()
+        fixture.probe.deleteLeftovers()
         assertEquals(setOf(3L, 4L), fixture.api.services.keys)
     }
 
@@ -117,7 +128,7 @@ class BusinessProbeTests {
         assertFalse(fixture.probe.runCycle())
         assertEquals(1.0, fixture.outcomes(ProbeScenario.CREATE_SERVICE, ProbeOutcome.TIMEOUT))
         assertEquals(1, fixture.api.services.size)
-        fixture.probe.deleteLeftoverTestServices()
+        fixture.probe.deleteLeftovers()
         assertTrue(fixture.api.services.isEmpty())
     }
 

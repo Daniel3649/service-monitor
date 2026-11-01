@@ -1,29 +1,7 @@
-package com.example.servicemonitor.prober
+package com.example.servicemonitor.prober.measurement
 
-enum class ProbeScenario(val label: String) {
-    CREATE_SERVICE("create"),
-    UPDATE_SERVICE("update"),
-    OPEN_INCIDENT("incident_open"),
-    RESOLVE_INCIDENT("incident_resolve"),
-    DELETE_SERVICE("delete"),
-}
-
-enum class ProbeOutcome(val label: String) { ON_TIME("on_time"), TIMEOUT("timeout"), ERROR("error") }
-
-class ProbeFailure(
-    message: String,
-    val outcome: ProbeOutcome = ProbeOutcome.ERROR,
-    val retryable: Boolean = false,
-) : RuntimeException(message)
-
-fun verifyResponse(condition: Boolean, message: String) {
-    if (!condition) throw ProbeFailure(message)
-}
-
-data class ScenarioResult<T>(val outcome: ProbeOutcome, val value: T?) {
-    val succeeded: Boolean get() = outcome == ProbeOutcome.ON_TIME
-    val timedOut: Boolean get() = outcome == ProbeOutcome.TIMEOUT
-}
+import com.example.servicemonitor.prober.observability.ProbeLogger
+import com.example.servicemonitor.prober.observability.ProbeMetrics
 
 class ScenarioRecorder(private val metrics: ProbeMetrics, private val logger: ProbeLogger) {
     fun <T> measure(scenario: ProbeScenario, timeoutMs: Long, action: (Deadline) -> T): ScenarioResult<T> {
@@ -49,6 +27,7 @@ class ScenarioRecorder(private val metrics: ProbeMetrics, private val logger: Pr
                 "elapsed_ms" to (System.nanoTime() - startedAt) / 1_000_000)
         }
 
-        return ScenarioResult(outcome, result.takeIf { outcome == ProbeOutcome.ON_TIME })
+        val confirmedValue = if (outcome == ProbeOutcome.ON_TIME) result else null
+        return ScenarioResult(outcome, confirmedValue)
     }
 }

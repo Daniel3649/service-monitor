@@ -1,5 +1,12 @@
-package com.example.servicemonitor.prober
+package com.example.servicemonitor.prober.client
 
+import com.example.servicemonitor.prober.client.model.Incident
+import com.example.servicemonitor.prober.client.model.MonitoredService
+import com.example.servicemonitor.prober.client.model.ServiceSettings
+import com.example.servicemonitor.prober.config.ProberConfig
+import com.example.servicemonitor.prober.measurement.Deadline
+import com.example.servicemonitor.prober.measurement.ProbeFailure
+import com.example.servicemonitor.prober.measurement.ProbeOutcome
 import com.fasterxml.jackson.core.JsonProcessingException
 import com.fasterxml.jackson.databind.DeserializationFeature
 import com.fasterxml.jackson.databind.MapperFeature
@@ -17,7 +24,10 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 
 class HttpServiceMonitorApi(private val config: ProberConfig) : ServiceMonitorApi, AutoCloseable {
-    private val httpClient = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build()
+    private val httpClient = HttpClient.newBuilder()
+        .followRedirects(HttpClient.Redirect.NEVER)
+        .build()
+
     private val objectMapper = JsonMapper.builder()
         .addModule(kotlinModule())
         .addModule(JavaTimeModule())
@@ -45,7 +55,9 @@ class HttpServiceMonitorApi(private val config: ProberConfig) : ServiceMonitorAp
 
     override fun verifyServiceDeleted(serviceId: Long, deadline: Deadline) {
         val error: ApiError = requestJson("GET", "/api/services/$serviceId", expectedStatus = 404, deadline = deadline)
-        verifyResponse(error.code == "SERVICE_NOT_FOUND", "Deletion was not confirmed by the API")
+        if (error.code != "SERVICE_NOT_FOUND") {
+            throw ProbeFailure("Deletion was not confirmed by the API")
+        }
     }
 
     override fun listIncidents(serviceId: Long?, deadline: Deadline?): List<Incident> {
@@ -66,8 +78,11 @@ class HttpServiceMonitorApi(private val config: ProberConfig) : ServiceMonitorAp
         deadline: Deadline? = null,
     ): T {
         val response = exchange(method, path, body, expectedStatus, deadline)
-        verifyResponse(response.headers().firstValue("content-type").orElse("").contains("application/json"),
-            "$method $path did not return JSON")
+        val contentType = response.headers().firstValue("content-type").orElse("")
+        if (!contentType.contains("application/json")) {
+            throw ProbeFailure("$method $path did not return JSON")
+        }
+
         return try {
             val decoded: T? = objectMapper.readValue(response.body())
             decoded ?: throw ProbeFailure("$method $path returned null")
@@ -83,12 +98,19 @@ class HttpServiceMonitorApi(private val config: ProberConfig) : ServiceMonitorAp
         expectedStatus: Int,
         deadline: Deadline?,
     ): HttpResponse<String> {
-        val timeoutNanos = minOf(TimeUnit.MILLISECONDS.toNanos(config.requestTimeoutMs),
-            deadline?.remainingNanos() ?: Long.MAX_VALUE)
+        val timeoutNanos = minOf(
+            TimeUnit.MILLISECONDS.toNanos(config.requestTimeoutMs),
+            deadline?.remainingNanos() ?: Long.MAX_VALUE,
+        )
+        val requestBody = if (body == null) {
+            HttpRequest.BodyPublishers.noBody()
+        } else {
+            HttpRequest.BodyPublishers.ofString(objectMapper.writeValueAsString(body))
+        }
         val request = HttpRequest.newBuilder(URI("${config.apiBaseUrl}$path"))
             .header("Accept", "application/json")
-            .method(method, body?.let { HttpRequest.BodyPublishers.ofString(objectMapper.writeValueAsString(it)) }
-                ?: HttpRequest.BodyPublishers.noBody())
+            .method(method, requestBody)
+
         if (body != null) request.header("Content-Type", "application/json")
 
         val pendingResponse = httpClient.sendAsync(request.build(), HttpResponse.BodyHandlers.ofString())
@@ -108,6 +130,7 @@ class HttpServiceMonitorApi(private val config: ProberConfig) : ServiceMonitorAp
         if (response.statusCode() != expectedStatus) {
             throw ProbeFailure("$method $path returned HTTP ${response.statusCode()}, expected $expectedStatus", retryable = true)
         }
+
         return response
     }
 

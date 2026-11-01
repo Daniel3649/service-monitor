@@ -1,4 +1,4 @@
-package com.example.servicemonitor.prober
+package com.example.servicemonitor.prober.observability
 
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import java.time.Instant
