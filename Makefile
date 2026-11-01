@@ -2,11 +2,10 @@
 .PHONY: k8s-pods k8s-scale restart app-port-forward
 .PHONY: build build-app build-worker build-migrate build-frontend build-deploy
 .PHONY: helm-repos traefik-deploy helm-lint helm-template
-.PHONY: logging-deploy victoria-logs-deploy vector-deploy grafana-deploy logging-pods
+.PHONY: observability-deploy logging-deploy victoria-logs-deploy vector-deploy grafana-deploy logging-pods
 .PHONY: victoria-logs-port-forward grafana-port-forward grafana-credentials
 .PHONY: build-prober restart-prober prober-test prober-port-forward prober-logs
-.PHONY: slo-test
-.PHONY: grafana-dashboard grafana-dashboard-test grafana-integration-test grafana-template
+.PHONY: grafana-template
 .PHONY: demo-run demo-status demo-restore demo-test demo-help
 
 APP_VERSION ?= 0.0.1
@@ -134,16 +133,15 @@ build-prober:
 prober-test:
 	./backend/gradlew -p prober test
 
-slo-test:
-	@test -n "$$SLO_TEST_VM_URL" || \
-		{ printf 'Set SLO_TEST_VM_URL to an isolated test VictoriaMetrics URL\n' >&2; exit 1; }
-	node --test monitoring/tests/business-slo.test.mjs
-
 prober-port-forward:
 	kubectl -n service-monitor port-forward svc/business-prober 9500:9500
 
 prober-logs:
 	kubectl -n service-monitor logs deployment/business-prober-deployment --follow
+
+observability-deploy:
+	$(MAKE) victoria-metrics-deploy
+	$(MAKE) logging-deploy
 
 logging-deploy:
 	$(MAKE) victoria-logs-deploy
@@ -166,26 +164,15 @@ grafana-deploy:
 	helm upgrade --install grafana grafana-community/grafana \
 		--version "$(GRAFANA_CHART_VERSION)" \
 		-n logging --create-namespace \
-		-f helm/logging/grafana-values.yaml \
+		-f helm/grafana/values.yaml \
 		--set-file dashboards.service-monitor.business-slo.json=monitoring/grafana/service-monitor-business-slo.json \
 		--wait --timeout "$(HELM_TIMEOUT)"
-
-grafana-dashboard:
-	./backend/gradlew -p monitoring/grafana run
-
-grafana-dashboard-test:
-	./backend/gradlew -p monitoring/grafana test
-
-grafana-integration-test:
-	@test -n "$$GRAFANA_TEST_URL" -a -n "$$GRAFANA_TEST_VM_URL" || \
-		{ printf 'Set GRAFANA_TEST_URL and GRAFANA_TEST_VM_URL to isolated test services\n' >&2; exit 1; }
-	node --test monitoring/tests/grafana-integration.test.mjs
 
 grafana-template:
 	helm template grafana grafana-community/grafana \
 		--version "$(GRAFANA_CHART_VERSION)" \
 		-n logging \
-		-f helm/logging/grafana-values.yaml \
+		-f helm/grafana/values.yaml \
 		--set-file dashboards.service-monitor.business-slo.json=monitoring/grafana/service-monitor-business-slo.json
 
 victoria-metrics-deploy:
