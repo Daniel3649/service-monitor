@@ -4,15 +4,14 @@ import com.example.servicemonitor.config.BusinessSliProperties
 import io.micrometer.core.instrument.Counter
 import io.micrometer.core.instrument.MeterRegistry
 import io.micrometer.core.instrument.Timer
+import org.springframework.context.event.EventListener
 import org.springframework.stereotype.Component
-import org.springframework.transaction.support.TransactionSynchronization
-import org.springframework.transaction.support.TransactionSynchronizationManager
+import org.springframework.transaction.event.TransactionPhase
+import org.springframework.transaction.event.TransactionalEventListener
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 import java.util.Locale
-
-data class IncidentObservation(val firstObservedAt: Instant?)
 
 @Component
 class IncidentOperationMetrics(
@@ -52,41 +51,43 @@ class IncidentOperationMetrics(
             .register(registry)
     }
 
-    // Null means no change was required; a null timestamp means its start was not observed.
-    fun measure(operation: IncidentOperation, action: () -> IncidentObservation?) {
-        attempts.getValue(operation).increment()
-        var observation: IncidentObservation? = null
-        var actionCompleted = false
+    @EventListener
+    fun onOperationAttempted(event: IncidentOperationAttempted) {
+        attempts.getValue(event.operation).increment()
+    }
 
-        fun complete(committed: Boolean) {
-            val outcome = when {
-                !committed || !actionCompleted -> Outcome.ERROR
-                observation == null -> Outcome.NOT_REQUIRED
-                observation?.firstObservedAt == null -> Outcome.UNOBSERVED
-                else -> {
-                    val duration = Duration.between(observation?.firstObservedAt, clock.instant()).coerceAtLeast(Duration.ZERO)
-                    durations.getValue(operation).record(duration)
-                    if (duration <= deadlines.getValue(operation)) Outcome.ON_TIME else Outcome.LATE
-                }
-            }
-            outcomes.getValue(operation).getValue(outcome).increment()
-        }
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    fun onIncidentOpened(event: IncidentOpened) {
+        recordCommittedChange(IncidentOperation.OPEN, event.firstFailureAt)
+    }
 
-        val transactional = TransactionSynchronizationManager.isActualTransactionActive() &&
-            TransactionSynchronizationManager.isSynchronizationActive()
-        if (transactional) {
-            TransactionSynchronizationManager.registerSynchronization(object : TransactionSynchronization {
-                override fun afterCompletion(status: Int) {
-                    complete(status == TransactionSynchronization.STATUS_COMMITTED)
-                }
-            })
-        }
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    fun onIncidentResolved(event: IncidentResolved) {
+        recordCommittedChange(IncidentOperation.RESOLVE, event.firstRecoveryAt)
+    }
 
-        try {
-            observation = action()
-            actionCompleted = true
-        } finally {
-            if (!transactional) complete(actionCompleted)
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    fun onOperationNotRequired(event: IncidentOperationNotRequired) {
+        recordOutcome(event.operation, Outcome.NOT_REQUIRED)
+    }
+
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_ROLLBACK)
+    fun onOperationRolledBack(event: IncidentOperationAttempted) {
+        recordOutcome(event.operation, Outcome.ERROR)
+    }
+
+    private fun recordCommittedChange(operation: IncidentOperation, firstObservedAt: Instant?) {
+        if (firstObservedAt == null) {
+            recordOutcome(operation, Outcome.UNOBSERVED)
+            return
         }
+        val duration = Duration.between(firstObservedAt, clock.instant()).coerceAtLeast(Duration.ZERO)
+        durations.getValue(operation).record(duration)
+        val outcome = if (duration <= deadlines.getValue(operation)) Outcome.ON_TIME else Outcome.LATE
+        recordOutcome(operation, outcome)
+    }
+
+    private fun recordOutcome(operation: IncidentOperation, outcome: Outcome) {
+        outcomes.getValue(operation).getValue(outcome).increment()
     }
 }

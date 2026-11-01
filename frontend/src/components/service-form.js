@@ -4,7 +4,7 @@ const fields = [
   { name: 'name', label: 'Name', type: 'text', defaultValue: '', maxlength: 100, wide: true },
   { name: 'url', label: 'URL', type: 'url', defaultValue: '', maxlength: 2048, wide: true, placeholder: 'https://example.com/health' },
   { name: 'expectedStatusCode', label: 'Expected status code', type: 'number', defaultValue: 200, min: 100, max: 599 },
-  { name: 'checkIntervalSeconds', label: 'Check interval (seconds)', type: 'number', defaultValue: 30, min: 5 },
+  { name: 'checkIntervalSeconds', label: 'Check interval (seconds)', type: 'number', defaultValue: 5, min: 5 },
   { name: 'timeoutMs', label: 'Timeout (ms)', type: 'number', defaultValue: 5000, min: 1 },
   { name: 'maxResponseTimeMs', label: 'Maximum response time (ms)', type: 'number', defaultValue: 1000, min: 1 },
 ]

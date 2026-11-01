@@ -96,7 +96,7 @@ class MonitoredServiceApiTests {
             .andExpect(jsonPath("$.name").value("API"))
             .andExpect(jsonPath("$.url").value("https://example.com/health"))
             .andExpect(jsonPath("$.expectedStatusCode").value(200))
-            .andExpect(jsonPath("$.checkIntervalSeconds").value(30))
+            .andExpect(jsonPath("$.checkIntervalSeconds").value(5))
             .andExpect(jsonPath("$.timeoutMs").value(5000))
             .andExpect(jsonPath("$.maxResponseTimeMs").value(1000))
             .andExpect(jsonPath("$.status").value("UNKNOWN"))

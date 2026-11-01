@@ -29,7 +29,7 @@ class MonitoredServiceEntity(
     var expectedStatusCode: Short = 200,
 
     @Column(name = "check_interval_seconds", nullable = false)
-    var checkIntervalSeconds: Int = 30,
+    var checkIntervalSeconds: Int = 5,
 
     @Column(name = "timeout_ms", nullable = false)
     var timeoutMs: Int = 5000,

@@ -1,5 +1,7 @@
 package com.example.servicemonitor.metrics
 
+import java.time.Instant
+
 enum class ServiceOperation {
     CREATE,
     UPDATE,
@@ -21,6 +23,10 @@ enum class IncidentOperation {
     RESOLVE
 }
 
-class IncidentOpened
+data class IncidentOperationAttempted(val operation: IncidentOperation)
 
-class IncidentResolved
+data class IncidentOperationNotRequired(val operation: IncidentOperation)
+
+data class IncidentOpened(val firstFailureAt: Instant?)
+
+data class IncidentResolved(val firstRecoveryAt: Instant?)

@@ -23,7 +23,7 @@ data class CreateMonitoredServiceRequest(
     var expectedStatusCode: Int = 200,
 
     @field:Min(5, message = "{service.checkIntervalSeconds.min}")
-    var checkIntervalSeconds: Int = 30,
+    var checkIntervalSeconds: Int = 5,
 
     @field:Positive(message = "{service.timeoutMs.positive}")
     var timeoutMs: Int = 5000,
