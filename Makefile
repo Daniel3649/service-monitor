@@ -6,35 +6,12 @@
 .PHONY: victoria-logs-port-forward grafana-port-forward grafana-credentials
 .PHONY: build-prober restart-prober prober-test prober-port-forward prober-logs
 .PHONY: grafana-template
-.PHONY: demo-run demo-status demo-restore demo-test demo-help
 
 APP_VERSION ?= 0.0.1
 REPLICAS ?= 3
 HELM_TIMEOUT ?= 10m
 APP_ENV ?= local
 GRAFANA_CHART_VERSION ?= 14.2.0
-SCENARIO ?= normal
-DURATION ?= 180
-DEMO_CONTEXT ?= minikube
-DEMO_NAMESPACE ?= service-monitor
-export DEMO_SCENARIO = $(SCENARIO)
-export DEMO_DURATION_SECONDS = $(DURATION)
-export DEMO_CONTEXT DEMO_NAMESPACE
-
-demo-run:
-	node scripts/demo.mjs run
-
-demo-status:
-	node scripts/demo.mjs status
-
-demo-restore:
-	node scripts/demo.mjs restore
-
-demo-test:
-	node --test scripts/tests/demo.test.mjs
-
-demo-help:
-	node scripts/demo.mjs help
 
 build-deploy:
 	$(MAKE) build
@@ -165,7 +142,7 @@ grafana-deploy:
 		--version "$(GRAFANA_CHART_VERSION)" \
 		-n logging --create-namespace \
 		-f helm/grafana/values.yaml \
-		--set-file dashboards.service-monitor.business-slo.json=monitoring/grafana/service-monitor-business-slo.json \
+		--set-file dashboards.service-monitor.business-slo.json=monitoring/service-monitor-business-slo.json \
 		--wait --timeout "$(HELM_TIMEOUT)"
 
 grafana-template:
@@ -173,7 +150,7 @@ grafana-template:
 		--version "$(GRAFANA_CHART_VERSION)" \
 		-n logging \
 		-f helm/grafana/values.yaml \
-		--set-file dashboards.service-monitor.business-slo.json=monitoring/grafana/service-monitor-business-slo.json
+		--set-file dashboards.service-monitor.business-slo.json=monitoring/service-monitor-business-slo.json
 
 victoria-metrics-deploy:
 	helm upgrade --install vm vm/victoria-metrics-single \
