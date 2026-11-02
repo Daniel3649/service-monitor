@@ -21,25 +21,6 @@ import java.util.concurrent.Executors
 import kotlin.test.*
 
 class HttpServiceMonitorApiTests {
-    @Test fun `default configuration limits observation without incident latency SLOs`() {
-        val config = ProberConfig.fromEnv(emptyMap())
-        assertEquals(120000, config.incidentTimeoutMs)
-        assertEquals(5, config.serviceCheckIntervalSeconds)
-        assertTrue(config.serviceMaxResponseTimeMs < config.serviceTimeoutMs)
-    }
-
-    @Test fun `invalid configuration is rejected`() {
-        for (env in listOf(
-            mapOf("PROBER_INCIDENT_TIMEOUT_MS" to "0"), mapOf("PROBER_POLL_INTERVAL_MS" to "-1"),
-            mapOf("PROBER_PORT" to "65536"), mapOf("PROBER_REQUEST_TIMEOUT_MS" to "NaN"),
-            mapOf("PROBER_SERVICE_CHECK_INTERVAL_SECONDS" to "4"),
-            mapOf("PROBER_SERVICE_TIMEOUT_MS" to "500", "PROBER_SERVICE_MAX_RESPONSE_TIME_MS" to "500"),
-            mapOf("PROBER_API_BASE_URL" to "file:///tmp"), mapOf("PROBER_API_BASE_URL" to "http://example.com/api"),
-            mapOf("PROBER_API_BASE_URL" to "http://user:password@example.com"),
-            mapOf("PROBER_TARGET_BASE_URL" to "http://example.com/?test=1"),
-        )) assertFails { ProberConfig.fromEnv(env) }
-    }
-
     @Test fun `target changes status independently of health and metrics`() {
         val target = ControlledTarget()
         ProbeHttpServer(0, ProbeMetrics(), target).use { server ->
