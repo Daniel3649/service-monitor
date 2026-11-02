@@ -2,65 +2,80 @@ package com.example.servicemonitor.prober.observability
 
 import com.example.servicemonitor.prober.measurement.ProbeOutcome
 import com.example.servicemonitor.prober.measurement.ProbeScenario
+import io.micrometer.core.instrument.Counter
+import io.micrometer.core.instrument.Gauge
+import io.micrometer.prometheusmetrics.PrometheusConfig
+import io.micrometer.prometheusmetrics.PrometheusMeterRegistry
+import java.util.concurrent.atomic.AtomicLong
 
-class ProbeMetrics {
-    private class ScenarioMeasurements {
-        val outcomes = ProbeOutcome.entries.associateWith { 0L }.toMutableMap()
-        var skipped = 0L
-        var lastFinishedAt = 0.0
+private const val METRIC_PREFIX = "service.monitor.business.probe"
+
+class ProbeMetrics : AutoCloseable {
+    private val registry = PrometheusMeterRegistry(PrometheusConfig.DEFAULT).apply {
+        config().commonTags("application", "service-monitor-business-prober")
     }
 
-    private val scenarios = ProbeScenario.entries.associateWith { ScenarioMeasurements() }
-    private val apiOutcomes = ProbeOutcome.entries.associateWith { 0L }.toMutableMap()
-    private var lastApiCheckFinishedAt = 0.0
+    private class ScenarioMetrics(
+        val outcomes: Map<ProbeOutcome, Counter>,
+        val skipped: Counter,
+        val lastFinishedAtMillis: AtomicLong,
+    )
 
-    @Synchronized
+    private val scenarios = ProbeScenario.entries.associateWith { scenario ->
+        ScenarioMetrics(
+            outcomes = ProbeOutcome.entries.associateWith { outcome ->
+                Counter.builder("$METRIC_PREFIX.scenario.outcomes")
+                    .description("Completed business scenarios by outcome")
+                    .tags("scenario", scenario.label, "outcome", outcome.label)
+                    .register(registry)
+            },
+            skipped = Counter.builder("$METRIC_PREFIX.scenario.skipped")
+                .description("Scenarios whose prerequisites failed")
+                .tag("scenario", scenario.label)
+                .register(registry),
+            lastFinishedAtMillis = registerTimestamp(
+                "$METRIC_PREFIX.scenario.last.finished.timestamp.seconds",
+                "Last scenario result", "scenario", scenario.label
+            ),
+        )
+    }
+
+    private val apiOutcomes = ProbeOutcome.entries.associateWith { outcome ->
+        Counter.builder("$METRIC_PREFIX.api.checks")
+            .description("Independent API read checks")
+            .tag("outcome", outcome.label)
+            .register(registry)
+    }
+
+    private val lastApiCheckFinishedAtMillis = registerTimestamp(
+        "$METRIC_PREFIX.api.last.finished.timestamp.seconds", "Last API read result"
+    )
+
     fun recordScenario(scenario: ProbeScenario, outcome: ProbeOutcome) {
-        val measurements = scenarios.getValue(scenario)
-        measurements.outcomes[outcome] = measurements.outcomes.getValue(outcome) + 1
-        measurements.lastFinishedAt = currentTimestamp()
+        val metrics = scenarios.getValue(scenario)
+        metrics.outcomes.getValue(outcome).increment()
+        metrics.lastFinishedAtMillis.set(System.currentTimeMillis())
     }
 
-    @Synchronized
     fun skipScenarios(vararg skippedScenarios: ProbeScenario) {
-        skippedScenarios.forEach { scenarios.getValue(it).skipped++ }
+        skippedScenarios.forEach { scenarios.getValue(it).skipped.increment() }
     }
 
-    @Synchronized
     fun recordApiCheck(outcome: ProbeOutcome) {
-        apiOutcomes[outcome] = apiOutcomes.getValue(outcome) + 1
-        lastApiCheckFinishedAt = currentTimestamp()
+        apiOutcomes.getValue(outcome).increment()
+        lastApiCheckFinishedAtMillis.set(System.currentTimeMillis())
     }
 
-    @Synchronized
-    fun render(): String = buildString {
-        fun family(suffix: String, type: String, description: String): String {
-            val name = "service_monitor_business_probe_$suffix"
-            appendLine("# HELP $name $description")
-            appendLine("# TYPE $name $type")
-            return name
-        }
+    fun render(): String = registry.scrape()
 
-        fun sample(name: String, value: Number, vararg labels: Pair<String, String>) {
-            val allLabels = listOf("application" to "service-monitor-business-prober") + labels
-            val formattedLabels = allLabels.joinToString(",") { (key, label) -> "$key=\"$label\"" }
-            appendLine("$name{$formattedLabels} $value")
-        }
+    override fun close() = registry.close()
 
-        val results = family("scenario_outcomes_total", "counter", "Completed business scenarios by outcome")
-        scenarios.forEach { (scenario, measurements) ->
-            measurements.outcomes.forEach { (outcome, count) ->
-                sample(results, count, "scenario" to scenario.label, "outcome" to outcome.label)
-            }
-        }
-        val skipped = family("scenario_skipped_total", "counter", "Scenarios whose prerequisites failed")
-        scenarios.forEach { (scenario, measurements) -> sample(skipped, measurements.skipped, "scenario" to scenario.label) }
-        val lastFinished = family("scenario_last_finished_timestamp_seconds", "gauge", "Last scenario result")
-        scenarios.forEach { (scenario, measurements) -> sample(lastFinished, measurements.lastFinishedAt, "scenario" to scenario.label) }
-        val apiResults = family("api_checks_total", "counter", "Independent API read checks")
-        apiOutcomes.forEach { (outcome, count) -> sample(apiResults, count, "outcome" to outcome.label) }
-        sample(family("api_last_finished_timestamp_seconds", "gauge", "Last API read result"), lastApiCheckFinishedAt)
+    private fun registerTimestamp(name: String, description: String, vararg tags: String): AtomicLong {
+        val timestampMillis = AtomicLong()
+        Gauge.builder(name, timestampMillis) { it.get() / 1000.0 }
+            .description(description)
+            .tags(*tags)
+            .register(registry)
+        return timestampMillis
     }
-
-    private fun currentTimestamp() = System.currentTimeMillis() / 1000.0
 }

@@ -12,9 +12,14 @@ import com.example.servicemonitor.prober.observability.ProbeMetrics
 import org.junit.jupiter.api.Test
 import kotlin.test.*
 
-internal fun ProbeMetrics.sample(suffix: String, labels: String = ""): Double = render().lineSequence()
-    .first { it.startsWith("service_monitor_business_probe_$suffix{application=\"service-monitor-business-prober\"$labels} ") }
-    .substringAfterLast(' ').toDouble()
+internal fun ProbeMetrics.sample(suffix: String, labels: String = ""): Double {
+    val name = "service_monitor_business_probe_$suffix"
+    val expectedLabels = ("application=\"service-monitor-business-prober\"" + labels).split(',').toSet()
+    return render().lineSequence().first { line ->
+        line.startsWith("$name{") &&
+            line.substringAfter('{').substringBefore('}').split(',').toSet() == expectedLabels
+    }.substringAfterLast(' ').toDouble()
+}
 
 private class ProbeFixture {
     val config = ProberConfig(incidentTimeoutMs = 100, pollIntervalMs = 2)
@@ -132,14 +137,46 @@ class BusinessProbeTests {
         assertNull(result.value)
     }
 
-    @Test fun `metrics use bounded labels and concurrent updates do not get lost`() {
-        val metrics = ProbeMetrics()
-        val threads = (1..4).map {
-            Thread.ofVirtual().start { repeat(1000) { metrics.recordScenario(ProbeScenario.CREATE_SERVICE, ProbeOutcome.SUCCESS); metrics.render() } }
+    @Test fun `all metrics start at zero and timestamps change after observations`() {
+        ProbeMetrics().use { metrics ->
+            for (scenario in ProbeScenario.entries) {
+                for (outcome in ProbeOutcome.entries) {
+                    assertEquals(0.0, metrics.sample("scenario_outcomes_total",
+                        ",scenario=\"${scenario.label}\",outcome=\"${outcome.label}\""))
+                }
+                assertEquals(0.0, metrics.sample("scenario_skipped_total", ",scenario=\"${scenario.label}\""))
+                assertEquals(0.0, metrics.sample("scenario_last_finished_timestamp_seconds", ",scenario=\"${scenario.label}\""))
+            }
+            for (outcome in ProbeOutcome.entries) {
+                assertEquals(0.0, metrics.sample("api_checks_total", ",outcome=\"${outcome.label}\""))
+            }
+            assertEquals(0.0, metrics.sample("api_last_finished_timestamp_seconds"))
+
+            metrics.recordScenario(ProbeScenario.CREATE_SERVICE, ProbeOutcome.SUCCESS)
+            metrics.recordApiCheck(ProbeOutcome.SUCCESS)
+            assertTrue(metrics.sample("scenario_last_finished_timestamp_seconds", ",scenario=\"create\"") > 0)
+            assertTrue(metrics.sample("api_last_finished_timestamp_seconds") > 0)
         }
-        threads.forEach { it.join() }
-        assertEquals(4000.0, metrics.sample("scenario_outcomes_total", ",scenario=\"create\",outcome=\"success\""))
-        for (label in listOf("service_id=", "url=", "token=")) assertFalse(metrics.render().contains(label))
-        assertEquals(5, metrics.render().lineSequence().count { it.startsWith("# TYPE ") })
+    }
+
+    @Test fun `metrics use bounded labels and concurrent updates do not get lost`() {
+        ProbeMetrics().use { metrics ->
+            val threads = (1..4).map {
+                Thread.ofVirtual().start {
+                    repeat(1000) {
+                        metrics.recordScenario(ProbeScenario.CREATE_SERVICE, ProbeOutcome.SUCCESS)
+                        metrics.recordApiCheck(ProbeOutcome.ERROR)
+                        metrics.skipScenarios(ProbeScenario.RESOLVE_INCIDENT)
+                        metrics.render()
+                    }
+                }
+            }
+            threads.forEach { it.join() }
+            assertEquals(4000.0, metrics.sample("scenario_outcomes_total", ",scenario=\"create\",outcome=\"success\""))
+            assertEquals(4000.0, metrics.sample("api_checks_total", ",outcome=\"error\""))
+            assertEquals(4000.0, metrics.sample("scenario_skipped_total", ",scenario=\"incident_resolve\""))
+            for (label in listOf("service_id=", "url=", "token=")) assertFalse(metrics.render().contains(label))
+            assertEquals(5, metrics.render().lineSequence().count { it.startsWith("# TYPE ") })
+        }
     }
 }

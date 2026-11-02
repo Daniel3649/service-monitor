@@ -27,22 +27,23 @@ internal class ProberApplication(private val config: ProberConfig, private val l
         Runtime.getRuntime().addShutdownHook(shutdownHook)
 
         return try {
-            val metrics = ProbeMetrics()
-            val target = ControlledTarget()
-            HttpServiceMonitorApi(config).use { api ->
-                ProbeHttpServer(config.port, metrics, target).use { server ->
-                    server.start()
-                    logger.log("prober_started", "port" to server.port, "once" to runOnce)
+            ProbeMetrics().use { metrics ->
+                val target = ControlledTarget()
+                HttpServiceMonitorApi(config).use { api ->
+                    ProbeHttpServer(config.port, metrics, target).use { server ->
+                        server.start()
+                        logger.log("prober_started", "port" to server.port, "once" to runOnce)
 
-                    val businessProbe = BusinessProbe(config, api, metrics, target, logger)
-                    val availabilityProbe = ApiAvailabilityProbe(api, metrics, logger)
+                        val businessProbe = BusinessProbe(config, api, metrics, target, logger)
+                        val availabilityProbe = ApiAvailabilityProbe(api, metrics, logger)
 
-                    startLoop { checkApiUntilStopped(availabilityProbe) }
-                    startLoop { runBusinessCycles(businessProbe, runOnce) }
-                    val exitCode = loopResults.take().get()
-                    loopExecutor.shutdownNow()
-                    loopExecutor.awaitTermination(10, TimeUnit.SECONDS)
-                    exitCode
+                        startLoop { checkApiUntilStopped(availabilityProbe) }
+                        startLoop { runBusinessCycles(businessProbe, runOnce) }
+                        val exitCode = loopResults.take().get()
+                        loopExecutor.shutdownNow()
+                        loopExecutor.awaitTermination(10, TimeUnit.SECONDS)
+                        exitCode
+                    }
                 }
             }
         } finally {
