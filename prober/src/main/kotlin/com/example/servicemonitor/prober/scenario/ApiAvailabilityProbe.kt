@@ -15,7 +15,7 @@ class ApiAvailabilityProbe(
         try {
             api.listServices()
             api.listIncidents()
-            metrics.recordApiCheck(ProbeOutcome.ON_TIME)
+            metrics.recordApiCheck(ProbeOutcome.SUCCESS)
         } catch (error: InterruptedException) {
             Thread.currentThread().interrupt()
             throw error

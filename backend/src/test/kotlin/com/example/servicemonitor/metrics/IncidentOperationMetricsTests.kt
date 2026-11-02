@@ -1,6 +1,7 @@
 package com.example.servicemonitor.metrics
 
-import com.example.servicemonitor.config.BusinessSliProperties
+import com.example.servicemonitor.config.DemoFaultProperties
+import com.example.servicemonitor.config.DemoIncidentFailureInjector
 import io.micrometer.core.instrument.MeterRegistry
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import io.micrometer.prometheusmetrics.PrometheusConfig
@@ -40,20 +41,19 @@ class IncidentOperationMetricsTests {
     }
 
     @ParameterizedTest
-    @CsvSource("OPEN,20000,on_time", "OPEN,20001,late", "RESOLVE,15000,on_time", "RESOLVE,15001,late")
-    fun `latency includes outer transaction completion and deadline is inclusive`(
-        operation: IncidentOperation, elapsedMs: Long, outcome: String
+    @CsvSource("OPEN,20000", "OPEN,120000", "RESOLVE,15000", "RESOLVE,120000")
+    fun `committed operations succeed regardless of observation latency`(
+        operation: IncidentOperation, elapsedMs: Long
     ) {
         val observedAt = clock.instant()
         transaction.executeWithoutResult {
             publishCompletion(operation, observedAt)
             assertEquals(1.0, attempts(operation))
-            assertEquals(0.0, outcomes(operation, "on_time"))
-            assertEquals(0.0, outcomes(operation, "late"))
+            assertEquals(0.0, outcomes(operation, "success"))
             clock.now = observedAt.plusMillis(elapsedMs)
         }
 
-        assertEquals(1.0, outcomes(operation, outcome))
+        assertEquals(1.0, outcomes(operation, "success"))
         val timer = registry.get("service.monitor.incident.operation.duration")
             .tag("operation", label(operation)).timer()
         assertEquals(1, timer.count())
@@ -69,7 +69,7 @@ class IncidentOperationMetricsTests {
 
         assertEquals(1.0, attempts(IncidentOperation.OPEN))
         assertEquals(1.0, outcomes(IncidentOperation.OPEN, "error"))
-        assertEquals(0.0, outcomes(IncidentOperation.OPEN, "on_time"))
+        assertEquals(0.0, outcomes(IncidentOperation.OPEN, "success"))
         assertEquals(0, registry.get("service.monitor.incident.operation.duration").tag("operation", "open").timer().count())
     }
 
@@ -98,18 +98,17 @@ class IncidentOperationMetricsTests {
 
         assertEquals(1.0, attempts(IncidentOperation.OPEN))
         assertEquals(1.0, outcomes(IncidentOperation.OPEN, "not_required"))
-        assertEquals(0.0, outcomes(IncidentOperation.OPEN, "on_time"))
+        assertEquals(0.0, outcomes(IncidentOperation.OPEN, "success"))
         assertEquals(0, registry.get("service.monitor.incident.operation.duration").tag("operation", "open").timer().count())
     }
 
     @Test
-    fun `missing observation after upgrade is not reported as zero latency or on time`() {
+    fun `missing observation does not make a committed operation unsuccessful`() {
         transaction.executeWithoutResult {
             publishCompletion(IncidentOperation.OPEN, null)
         }
 
-        assertEquals(1.0, outcomes(IncidentOperation.OPEN, "unobserved"))
-        assertEquals(0.0, outcomes(IncidentOperation.OPEN, "on_time"))
+        assertEquals(1.0, outcomes(IncidentOperation.OPEN, "success"))
         assertEquals(0, registry.get("service.monitor.incident.operation.duration").tag("operation", "open").timer().count())
     }
 
@@ -130,12 +129,12 @@ class IncidentOperationMetricsTests {
         publishCompletion(IncidentOperation.OPEN, clock.instant())
 
         assertEquals(1.0, attempts(IncidentOperation.OPEN))
-        assertEquals(0.0, outcomes(IncidentOperation.OPEN, "on_time"))
+        assertEquals(0.0, outcomes(IncidentOperation.OPEN, "success"))
         assertEquals(0.0, outcomes(IncidentOperation.OPEN, "error"))
     }
 
     @Test
-    fun `Prometheus exports cumulative deadline buckets in seconds`() {
+    fun `Prometheus exports successful operations without deadline classifications`() {
         val prometheus = PrometheusMeterRegistry(PrometheusConfig.DEFAULT)
         try {
             val prometheusContext = metricsContext(prometheus)
@@ -152,20 +151,45 @@ class IncidentOperationMetricsTests {
             }
 
             val exported = prometheus.scrape()
-            assertTrue(exported.contains("service_monitor_incident_operation_duration_seconds_bucket{operation=\"open\",le=\"20.0\"} 1"), exported)
+            assertTrue(!exported.contains("service_monitor_incident_operation_duration_seconds_bucket"), exported)
             assertTrue(exported.contains("service_monitor_incident_operation_duration_seconds_count{operation=\"open\"} 2"), exported)
-            assertTrue(exported.contains("service_monitor_incident_operation_outcomes_total{operation=\"open\",outcome=\"late\"} 1"), exported)
+            assertTrue(exported.contains("service_monitor_incident_operation_outcomes_total{operation=\"open\",outcome=\"success\"} 2"), exported)
         } finally {
             prometheus.close()
         }
     }
 
-    private fun metricsContext(meterRegistry: MeterRegistry): AnnotationConfigApplicationContext {
+    @ParameterizedTest
+    @CsvSource("OPEN", "RESOLVE")
+    fun `demo failure rolls back a required operation and counts one error`(operation: IncidentOperation) {
+        val demo = DemoFaultProperties(incidentOpenFailures = operation == IncidentOperation.OPEN,
+            incidentResolveFailures = operation == IncidentOperation.RESOLVE)
+        metricsContext(registry, demo).use { publisher ->
+            assertFailsWith<IllegalStateException> {
+                transaction.executeWithoutResult { publishCompletion(operation, clock.instant(), publisher) }
+            }
+            assertEquals(1.0, attempts(operation))
+            assertEquals(1.0, outcomes(operation, "error"))
+            assertEquals(0.0, outcomes(operation, "success"))
+
+            transaction.executeWithoutResult {
+                publisher.publishEvent(IncidentOperationAttempted(operation))
+                publisher.publishEvent(IncidentOperationNotRequired(operation))
+            }
+            assertEquals(1.0, outcomes(operation, "not_required"))
+            assertEquals(1.0, outcomes(operation, "error"))
+        }
+    }
+
+    private fun metricsContext(
+        meterRegistry: MeterRegistry, demo: DemoFaultProperties = DemoFaultProperties()
+    ): AnnotationConfigApplicationContext {
         return AnnotationConfigApplicationContext().apply {
             registerBean(TransactionalEventListenerFactory::class.java, Supplier { TransactionalEventListenerFactory() })
             registerBean(IncidentOperationMetrics::class.java, Supplier {
-                IncidentOperationMetrics(meterRegistry, BusinessSliProperties(), clock)
+                IncidentOperationMetrics(meterRegistry, clock)
             })
+            registerBean(DemoIncidentFailureInjector::class.java, Supplier { DemoIncidentFailureInjector(demo) })
             refresh()
         }
     }

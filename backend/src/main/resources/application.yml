@@ -15,9 +15,6 @@ spring:
     timeout-per-shutdown-phase: 30s
 
 app:
-  business-sli:
-    incident-open-deadline-ms: ${APP_BUSINESS_SLI_INCIDENT_OPEN_DEADLINE_MS:20000}
-    incident-resolve-deadline-ms: ${APP_BUSINESS_SLI_INCIDENT_RESOLVE_DEADLINE_MS:15000}
   monitoring:
     failure-threshold: ${APP_MONITORING_FAILURE_THRESHOLD:3}
     recovery-threshold: ${APP_MONITORING_RECOVERY_THRESHOLD:2}

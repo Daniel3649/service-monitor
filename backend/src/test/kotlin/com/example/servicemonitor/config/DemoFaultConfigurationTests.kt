@@ -109,6 +109,26 @@ class DemoFaultConfigurationTests {
             }
     }
 
+    @Test
+    fun `worker faults require demo enabled and stay separate from CRUD faults`() {
+        runner.withPropertyValues("spring.profiles.active=worker",
+            "app.demo.incident-open-failures=true", "app.demo.incident-resolve-failures=true")
+            .run { context ->
+                assertNull(context.startupFailure)
+                assertFalse(context.containsBean("demoIncidentFailureInjector"))
+            }
+        runner.withPropertyValues("spring.profiles.active=worker", "app.demo.enabled=true",
+            "app.demo.incident-open-failures=true", "app.demo.incident-resolve-failures=true")
+            .run { context ->
+                assertNull(context.startupFailure)
+                assertTrue(context.containsBean("demoIncidentFailureInjector"))
+                assertFalse(context.containsBean("demoCrudFailureInjector"))
+                val properties = context.getBean(DemoFaultProperties::class.java)
+                assertTrue(properties.incidentOpenFailures)
+                assertTrue(properties.incidentResolveFailures)
+            }
+    }
+
     private fun count(suffix: String, operation: String) = registry.get("service.monitor.service.operation.$suffix")
         .tag("operation", operation).counter().count()
 }

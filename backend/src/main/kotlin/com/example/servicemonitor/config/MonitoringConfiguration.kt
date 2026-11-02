@@ -6,7 +6,7 @@ import org.springframework.context.annotation.Configuration
 import java.time.Clock
 
 @Configuration
-@EnableConfigurationProperties(MonitoringProperties::class, BusinessSliProperties::class)
+@EnableConfigurationProperties(MonitoringProperties::class)
 class MonitoringConfiguration {
     @Bean
     fun clock(): Clock = Clock.systemUTC()

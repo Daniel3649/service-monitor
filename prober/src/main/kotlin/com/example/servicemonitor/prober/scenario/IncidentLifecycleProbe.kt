@@ -11,7 +11,6 @@ import com.example.servicemonitor.prober.measurement.ProbeFailure
 import com.example.servicemonitor.prober.measurement.ProbeScenario.OPEN_INCIDENT
 import com.example.servicemonitor.prober.measurement.ProbeScenario.RESOLVE_INCIDENT
 import com.example.servicemonitor.prober.measurement.ScenarioRecorder
-import com.example.servicemonitor.prober.observability.ProbeLogger
 import com.example.servicemonitor.prober.observability.ProbeMetrics
 
 class IncidentLifecycleProbe(
@@ -20,33 +19,23 @@ class IncidentLifecycleProbe(
     private val target: ControlledTarget,
     private val recorder: ScenarioRecorder,
     private val metrics: ProbeMetrics,
-    private val logger: ProbeLogger,
 ) {
     fun verifyLifecycle(serviceId: Long, token: String): Boolean {
-        val opening = recorder.measure(OPEN_INCIDENT, config.openDeadlineMs) { deadline ->
+        val opening = recorder.measure(OPEN_INCIDENT, config.incidentTimeoutMs) { deadline ->
             target.markUnavailable(token)
             waitForOpenIncident(serviceId, deadline)
         }
 
-        val incident: Incident?
-        if (opening.timedOut) {
-            incident = observeLateOpening(serviceId)
-        } else {
-            incident = opening.value
-        }
+        val incident = opening.value
         if (incident == null) {
             metrics.skipScenarios(RESOLVE_INCIDENT)
             return false
         }
 
-        val resolution = recorder.measure(RESOLVE_INCIDENT, config.resolveDeadlineMs) { deadline ->
+        val resolution = recorder.measure(RESOLVE_INCIDENT, config.incidentTimeoutMs) { deadline ->
             target.markHealthy(token)
             waitForResolvedIncident(serviceId, incident.id, deadline)
         }
-        if (resolution.timedOut) {
-            observeLateRecovery(serviceId, incident.id)
-        }
-
         return opening.succeeded && resolution.succeeded
     }
 
@@ -89,32 +78,6 @@ class IncidentLifecycleProbe(
         } catch (error: ProbeFailure) {
             if (!error.retryable) throw error
             null
-        }
-    }
-
-    private fun observeLateOpening(serviceId: Long): Incident? {
-        return try {
-            val incident = waitForOpenIncident(serviceId, Deadline(config.lateResultWaitMs))
-            logger.log("late_incident_observed", "service_id" to serviceId, "incident_id" to incident.id)
-            incident
-        } catch (error: InterruptedException) {
-            Thread.currentThread().interrupt()
-            throw error
-        } catch (error: Exception) {
-            logger.log("late_result_not_observed", "service_id" to serviceId, "message" to error.message)
-            null
-        }
-    }
-
-    private fun observeLateRecovery(serviceId: Long, incidentId: Long) {
-        try {
-            val incident = waitForResolvedIncident(serviceId, incidentId, Deadline(config.lateResultWaitMs))
-            logger.log("late_recovery_observed", "service_id" to serviceId, "incident_id" to incident.id)
-        } catch (error: InterruptedException) {
-            Thread.currentThread().interrupt()
-            throw error
-        } catch (error: Exception) {
-            logger.log("late_result_not_observed", "service_id" to serviceId, "message" to error.message)
         }
     }
 

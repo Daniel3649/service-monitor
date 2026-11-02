@@ -17,18 +17,12 @@ internal fun ProbeMetrics.sample(suffix: String, labels: String = ""): Double = 
     .substringAfterLast(' ').toDouble()
 
 private class ProbeFixture {
-    val config = ProberConfig(openDeadlineMs = 100, resolveDeadlineMs = 100, lateResultWaitMs = 20, pollIntervalMs = 2)
+    val config = ProberConfig(incidentTimeoutMs = 100, pollIntervalMs = 2)
     val target = ControlledTarget()
     val metrics = ProbeMetrics()
     val api = FakeServiceMonitorApi(target)
-    var onEvent = ProbeLogger.NONE
-    val events = mutableListOf<String>()
-    val logger = ProbeLogger { event, fields ->
-        events += event
-        onEvent.write(event, fields)
-    }
-    val probe = BusinessProbe(config, api, metrics, target, logger)
-    val availability = ApiAvailabilityProbe(api, metrics, logger)
+    val probe = BusinessProbe(config, api, metrics, target, ProbeLogger.NONE)
+    val availability = ApiAvailabilityProbe(api, metrics, ProbeLogger.NONE)
 
     fun outcomes(scenario: ProbeScenario, outcome: ProbeOutcome) = metrics.sample("scenario_outcomes_total",
         ",scenario=\"${scenario.label}\",outcome=\"${outcome.label}\"")
@@ -43,7 +37,7 @@ class BusinessProbeTests {
         assertTrue(fixture.api.services.isEmpty())
         assertTrue(fixture.api.deletionVerified)
         ProbeScenario.entries.forEach { scenario ->
-            assertEquals(1.0, fixture.outcomes(scenario, ProbeOutcome.ON_TIME))
+            assertEquals(1.0, fixture.outcomes(scenario, ProbeOutcome.SUCCESS))
             assertTrue(fixture.metrics.sample("scenario_last_finished_timestamp_seconds", ",scenario=\"${scenario.label}\"") > 0)
         }
     }
@@ -53,22 +47,17 @@ class BusinessProbeTests {
         fixture.api.workerRunning = false
         assertFalse(fixture.probe.runCycle())
         assertEquals(1.0, fixture.outcomes(ProbeScenario.OPEN_INCIDENT, ProbeOutcome.TIMEOUT))
-        assertEquals(0.0, fixture.outcomes(ProbeScenario.OPEN_INCIDENT, ProbeOutcome.ON_TIME))
+        assertEquals(0.0, fixture.outcomes(ProbeScenario.OPEN_INCIDENT, ProbeOutcome.SUCCESS))
         assertEquals(1.0, fixture.skipped(ProbeScenario.RESOLVE_INCIDENT))
         assertTrue(fixture.api.services.isEmpty())
     }
 
-    @Test fun `late opening keeps its timeout and then checks recovery`() {
+    @Test fun `slow but completed incident lifecycle succeeds within observation timeout`() {
         val fixture = ProbeFixture()
-        fixture.api.preventOpening = true
-        fixture.onEvent = ProbeLogger { event, fields ->
-            if (event == "scenario_finished" && fields["scenario"] == "incident_open") fixture.api.preventOpening = false
-        }
-        assertFalse(fixture.probe.runCycle())
-        assertEquals(1.0, fixture.outcomes(ProbeScenario.OPEN_INCIDENT, ProbeOutcome.TIMEOUT))
-        assertEquals(0.0, fixture.outcomes(ProbeScenario.OPEN_INCIDENT, ProbeOutcome.ON_TIME))
-        assertEquals(1.0, fixture.outcomes(ProbeScenario.RESOLVE_INCIDENT, ProbeOutcome.ON_TIME))
-        assertContains(fixture.events, "late_incident_observed")
+        fixture.api.incidentReadDelayMs = 25
+        assertTrue(fixture.probe.runCycle())
+        assertEquals(1.0, fixture.outcomes(ProbeScenario.OPEN_INCIDENT, ProbeOutcome.SUCCESS))
+        assertEquals(1.0, fixture.outcomes(ProbeScenario.RESOLVE_INCIDENT, ProbeOutcome.SUCCESS))
     }
 
     @Test fun `another closed incident cannot satisfy recovery`() {
@@ -76,20 +65,7 @@ class BusinessProbeTests {
         fixture.api.preventRecovery = true
         assertFalse(fixture.probe.runCycle())
         assertEquals(1.0, fixture.outcomes(ProbeScenario.RESOLVE_INCIDENT, ProbeOutcome.TIMEOUT))
-        assertEquals(1.0, fixture.outcomes(ProbeScenario.DELETE_SERVICE, ProbeOutcome.ON_TIME))
-    }
-
-    @Test fun `late recovery is observed before cleanup but remains a timeout`() {
-        val fixture = ProbeFixture()
-        fixture.api.preventRecovery = true
-        fixture.onEvent = ProbeLogger { event, fields ->
-            if (event == "scenario_finished" && fields["scenario"] == "incident_resolve") fixture.api.preventRecovery = false
-        }
-        assertFalse(fixture.probe.runCycle())
-        assertEquals(1.0, fixture.outcomes(ProbeScenario.RESOLVE_INCIDENT, ProbeOutcome.TIMEOUT))
-        assertEquals(0.0, fixture.outcomes(ProbeScenario.RESOLVE_INCIDENT, ProbeOutcome.ON_TIME))
-        assertContains(fixture.events, "late_recovery_observed")
-        assertTrue(fixture.api.services.isEmpty())
+        assertEquals(1.0, fixture.outcomes(ProbeScenario.DELETE_SERVICE, ProbeOutcome.SUCCESS))
     }
 
     @Test fun `incorrect update is rejected before target outage`() {
@@ -98,7 +74,7 @@ class BusinessProbeTests {
         assertFalse(fixture.probe.runCycle())
         assertEquals(1.0, fixture.outcomes(ProbeScenario.UPDATE_SERVICE, ProbeOutcome.ERROR))
         assertEquals(1.0, fixture.skipped(ProbeScenario.OPEN_INCIDENT))
-        assertEquals(1.0, fixture.outcomes(ProbeScenario.DELETE_SERVICE, ProbeOutcome.ON_TIME))
+        assertEquals(1.0, fixture.outcomes(ProbeScenario.DELETE_SERVICE, ProbeOutcome.SUCCESS))
     }
 
     @Test fun `API outage remains visible independently of scenarios`() {
@@ -159,10 +135,10 @@ class BusinessProbeTests {
     @Test fun `metrics use bounded labels and concurrent updates do not get lost`() {
         val metrics = ProbeMetrics()
         val threads = (1..4).map {
-            Thread.ofVirtual().start { repeat(1000) { metrics.recordScenario(ProbeScenario.CREATE_SERVICE, ProbeOutcome.ON_TIME); metrics.render() } }
+            Thread.ofVirtual().start { repeat(1000) { metrics.recordScenario(ProbeScenario.CREATE_SERVICE, ProbeOutcome.SUCCESS); metrics.render() } }
         }
         threads.forEach { it.join() }
-        assertEquals(4000.0, metrics.sample("scenario_outcomes_total", ",scenario=\"create\",outcome=\"on_time\""))
+        assertEquals(4000.0, metrics.sample("scenario_outcomes_total", ",scenario=\"create\",outcome=\"success\""))
         for (label in listOf("service_id=", "url=", "token=")) assertFalse(metrics.render().contains(label))
         assertEquals(5, metrics.render().lineSequence().count { it.startsWith("# TYPE ") })
     }

@@ -7,7 +7,7 @@ class ScenarioRecorder(private val metrics: ProbeMetrics, private val logger: Pr
     fun <T> measure(scenario: ProbeScenario, timeoutMs: Long, action: (Deadline) -> T): ScenarioResult<T> {
         val startedAt = System.nanoTime()
         val deadline = Deadline(timeoutMs)
-        var outcome = ProbeOutcome.ON_TIME
+        var outcome = ProbeOutcome.SUCCESS
         var result: T? = null
         logger.log("scenario_started", "scenario" to scenario.label)
 
@@ -27,7 +27,7 @@ class ScenarioRecorder(private val metrics: ProbeMetrics, private val logger: Pr
                 "elapsed_ms" to (System.nanoTime() - startedAt) / 1_000_000)
         }
 
-        val confirmedValue = if (outcome == ProbeOutcome.ON_TIME) result else null
+        val confirmedValue = if (outcome == ProbeOutcome.SUCCESS) result else null
         return ScenarioResult(outcome, confirmedValue)
     }
 }

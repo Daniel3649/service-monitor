@@ -13,21 +13,19 @@ replicas:
   worker: 1
   frontend: 1
 
-businessSli:
-  incidentOpenDeadlineMs: 20000
-  incidentResolveDeadlineMs: 15000
-
 demo:
   enabled: false
   crudFailures: false
+  incidentOpenFailures: false
+  incidentResolveFailures: false
 
 prober:
   enabled: true
   apiBaseUrl: "http://traefik.kube-system.svc.cluster.local"
   port: 9500
   requestTimeoutMs: 2000
-  crudDeadlineMs: 5000
-  settleTimeoutMs: 20000
+  crudTimeoutMs: 5000
+  incidentTimeoutMs: 120000
   pollIntervalMs: 500
   apiCheckIntervalMs: 5000
   cycleIntervalMs: 30000

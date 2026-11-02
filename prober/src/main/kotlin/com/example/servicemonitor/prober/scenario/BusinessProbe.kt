@@ -24,7 +24,7 @@ class BusinessProbe(
     private val logger: ProbeLogger,
 ) {
     private val recorder = ScenarioRecorder(metrics, logger)
-    private val incidents = IncidentLifecycleProbe(config, api, target, recorder, metrics, logger)
+    private val incidents = IncidentLifecycleProbe(config, api, target, recorder, metrics)
     private val ownedServiceName = Regex("^sli-prober-(${ControlledTarget.TOKEN_PATTERN})(?:-updated)?$")
 
     fun runCycle(): Boolean {
@@ -73,7 +73,7 @@ class BusinessProbe(
     }
 
     private fun createService(testService: TestService): Long? {
-        val result = recorder.measure(CREATE_SERVICE, config.crudDeadlineMs) { deadline ->
+        val result = recorder.measure(CREATE_SERVICE, config.crudTimeoutMs) { deadline ->
             val created = api.createService(testService.settings, deadline)
             testService.id = created.id
             verifySettings(created, testService.settings, created.id)
@@ -87,7 +87,7 @@ class BusinessProbe(
     private fun updateService(testService: TestService): Boolean {
         val serviceId = checkNotNull(testService.id) { "Create the test service before updating it" }
         val expected = testService.settings.copy(name = "${testService.settings.name}-updated")
-        val result = recorder.measure(UPDATE_SERVICE, config.crudDeadlineMs) { deadline ->
+        val result = recorder.measure(UPDATE_SERVICE, config.crudTimeoutMs) { deadline ->
             verifySettings(api.updateService(serviceId, expected, deadline), expected, serviceId)
             verifySettings(api.getService(serviceId, deadline), expected, serviceId)
         }
@@ -102,7 +102,7 @@ class BusinessProbe(
             return false
         }
 
-        val result = recorder.measure(DELETE_SERVICE, config.crudDeadlineMs) { deadline ->
+        val result = recorder.measure(DELETE_SERVICE, config.crudTimeoutMs) { deadline ->
             api.deleteService(serviceId, deadline)
             api.verifyServiceDeleted(serviceId, deadline)
         }

@@ -1,6 +1,5 @@
 package com.example.servicemonitor.metrics
 
-import com.example.servicemonitor.config.BusinessSliProperties
 import io.micrometer.core.instrument.Counter
 import io.micrometer.core.instrument.MeterRegistry
 import io.micrometer.core.instrument.Timer
@@ -16,15 +15,9 @@ import java.util.Locale
 @Component
 class IncidentOperationMetrics(
     registry: MeterRegistry,
-    properties: BusinessSliProperties,
     private val clock: Clock
 ) {
-    private enum class Outcome { ON_TIME, LATE, ERROR, UNOBSERVED, NOT_REQUIRED }
-
-    private val deadlines = mapOf(
-        IncidentOperation.OPEN to Duration.ofMillis(properties.incidentOpenDeadlineMs),
-        IncidentOperation.RESOLVE to Duration.ofMillis(properties.incidentResolveDeadlineMs)
-    )
+    private enum class Outcome { SUCCESS, ERROR, NOT_REQUIRED }
 
     private val attempts = IncidentOperation.entries.associateWith { operation ->
         Counter.builder("service.monitor.incident.operation.attempts")
@@ -47,7 +40,6 @@ class IncidentOperationMetrics(
         Timer.builder("service.monitor.incident.operation.duration")
             .description("Time from the first observed failure or recovery check to transaction completion")
             .tag("operation", operation.name.lowercase(Locale.ROOT))
-            .serviceLevelObjectives(deadlines.getValue(operation))
             .register(registry)
     }
 
@@ -77,14 +69,10 @@ class IncidentOperationMetrics(
     }
 
     private fun recordCommittedChange(operation: IncidentOperation, firstObservedAt: Instant?) {
-        if (firstObservedAt == null) {
-            recordOutcome(operation, Outcome.UNOBSERVED)
-            return
-        }
+        recordOutcome(operation, Outcome.SUCCESS)
+        if (firstObservedAt == null) return
         val duration = Duration.between(firstObservedAt, clock.instant()).coerceAtLeast(Duration.ZERO)
         durations.getValue(operation).record(duration)
-        val outcome = if (duration <= deadlines.getValue(operation)) Outcome.ON_TIME else Outcome.LATE
-        recordOutcome(operation, outcome)
     }
 
     private fun recordOutcome(operation: IncidentOperation, outcome: Outcome) {

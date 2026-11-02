@@ -37,14 +37,10 @@ spec:
               value: {{ printf "http://business-prober.%s.svc.cluster.local:%v" .Release.Namespace .Values.prober.port | quote }}
             - name: PROBER_REQUEST_TIMEOUT_MS
               value: {{ .Values.prober.requestTimeoutMs | quote }}
-            - name: PROBER_CRUD_DEADLINE_MS
-              value: {{ .Values.prober.crudDeadlineMs | quote }}
-            - name: PROBER_OPEN_DEADLINE_MS
-              value: {{ .Values.businessSli.incidentOpenDeadlineMs | quote }}
-            - name: PROBER_RESOLVE_DEADLINE_MS
-              value: {{ .Values.businessSli.incidentResolveDeadlineMs | quote }}
-            - name: PROBER_SETTLE_TIMEOUT_MS
-              value: {{ .Values.prober.settleTimeoutMs | quote }}
+            - name: PROBER_CRUD_TIMEOUT_MS
+              value: {{ .Values.prober.crudTimeoutMs | quote }}
+            - name: PROBER_INCIDENT_TIMEOUT_MS
+              value: {{ .Values.prober.incidentTimeoutMs | quote }}
             - name: PROBER_POLL_INTERVAL_MS
               value: {{ .Values.prober.pollIntervalMs | quote }}
             - name: PROBER_API_CHECK_INTERVAL_MS

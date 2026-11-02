@@ -15,6 +15,7 @@ import kotlin.test.assertFalse
 class FakeServiceMonitorApi(private val target: ControlledTarget) : ServiceMonitorApi {
     val services = linkedMapOf<Long, MonitoredService>()
     var incident: Incident? = null
+    var incidentReadDelayMs = 0L
     var workerRunning = true
     var ignoreUpdates = false
     var preventRecovery = false
@@ -67,6 +68,7 @@ class FakeServiceMonitorApi(private val target: ControlledTarget) : ServiceMonit
     }
 
     override fun listIncidents(serviceId: Long?, deadline: Deadline?): List<Incident> {
+        if (incidentReadDelayMs > 0) Thread.sleep(incidentReadDelayMs)
         checkAvailability()
         if (serviceId != null) updateWorkerState(serviceId)
         val currentIncident = incident ?: return emptyList()
