@@ -27,7 +27,65 @@ server:
     alerts:
       groups:
         - name: service-monitor
-          rules: []
+          rules:
+            - alert: ServiceOperationFailures
+              expr: |
+                sum by (namespace, application) (
+                  increase(service_monitor_service_operation_failures_total{
+                    namespace="service-monitor",
+                    application="service-monitor-app",
+                    operation=~"create|update|delete"
+                  }[5m])
+                ) >= 3
+              for: 1m
+              labels:
+                severity: warning
+              annotations:
+                summary: Ошибки операций с сервисами
+                description: >-
+                  В {{ $labels.namespace }} приложение {{ $labels.application }}
+                  зарегистрировало {{ $value | printf "%.0f" }} технических ошибок
+                  создания, изменения или удаления сервисов за последние 5 минут.
+
+            - alert: IncidentOperationFailures
+              expr: |
+                sum by (namespace, application, operation) (
+                  increase(service_monitor_incident_operation_outcomes_total{
+                    namespace="service-monitor",
+                    application="service-monitor-worker",
+                    operation=~"open|resolve",
+                    outcome="error"
+                  }[5m])
+                ) >= 3
+              for: 1m
+              labels:
+                severity: critical
+              annotations:
+                summary: Ошибки операции {{ $labels.operation }} с инцидентами
+                description: >-
+                  В {{ $labels.namespace }} приложение {{ $labels.application }}
+                  зарегистрировало {{ $value | printf "%.0f" }} ошибок операции
+                  {{ $labels.operation }} с инцидентами за последние 5 минут.
+
+            - alert: SpringHttp5xxErrors
+              expr: |
+                sum by (namespace, application) (
+                  increase(http_server_requests_seconds_count{
+                    namespace="service-monitor",
+                    application="service-monitor-app",
+                    uri=~"/api/.*",
+                    status=~"5.."
+                  }[5m])
+                ) >= 3
+              for: 1m
+              labels:
+                severity: warning
+              annotations:
+                summary: Серверные ошибки HTTP API
+                description: >-
+                  В {{ $labels.namespace }} приложение {{ $labels.application }}
+                  вернуло {{ $value | printf "%.0f" }} ответов HTTP 5xx на API-маршрутах
+                  за последние 5 минут.
 
 alertmanager:
   enabled: true
