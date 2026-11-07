@@ -1,0 +1,60 @@
+serviceAccount:
+  automountToken: false
+
+server:
+  fullnameOverride: service-monitor-alerting-vmalert
+  service:
+    clusterIP: ""
+  datasource:
+    url: http://vm-victoria-metrics-single-server.monitoring.svc.cluster.local:8428
+  remoteWrite:
+    url: http://vm-victoria-metrics-single-server.monitoring.svc.cluster.local:8428
+  remoteRead:
+    url: http://vm-victoria-metrics-single-server.monitoring.svc.cluster.local:8428
+  extraArgs:
+    evaluationInterval: 15s
+    external.url: http://127.0.0.1:8880
+    external.label:
+      - service=service-monitor
+      - environment=local
+  resources:
+    requests:
+      cpu: 25m
+      memory: 32Mi
+    limits:
+      memory: 128Mi
+  config:
+    alerts:
+      groups:
+        - name: service-monitor
+          rules: []
+
+alertmanager:
+  enabled: true
+  fullnameOverride: service-monitor-alerting-alertmanager
+  baseURL: http://127.0.0.1:9093
+  extraArgs:
+    cluster.listen-address: [""]
+  persistentVolume:
+    enabled: true
+    size: 128Mi
+  podSecurityContext:
+    enabled: true
+    runAsUser: 65534
+    runAsGroup: 65534
+    fsGroup: 65534
+  resources:
+    requests:
+      cpu: 25m
+      memory: 32Mi
+    limits:
+      memory: 128Mi
+  config:
+    route:
+      receiver: local-ui
+      group_by: [alertname]
+      group_wait: 30s
+      group_interval: 1m
+      repeat_interval: 1h
+    receivers:
+      - name: local-ui

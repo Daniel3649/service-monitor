@@ -6,12 +6,15 @@
 .PHONY: victoria-logs-port-forward grafana-port-forward grafana-credentials
 .PHONY: build-prober restart-prober prober-test prober-port-forward prober-logs
 .PHONY: grafana-template
+.PHONY: victoria-metrics-deploy victoria-metrics-port-forward
+.PHONY: alerting-deploy alerting-template vmalert-port-forward alertmanager-port-forward
 
 APP_VERSION ?= 0.0.1
 REPLICAS ?= 3
 HELM_TIMEOUT ?= 10m
 APP_ENV ?= local
 GRAFANA_CHART_VERSION ?= 14.2.0
+ALERTING_CHART_VERSION ?= 0.52.1
 
 build-deploy:
 	$(MAKE) build
@@ -118,7 +121,26 @@ prober-logs:
 
 observability-deploy:
 	$(MAKE) victoria-metrics-deploy
+	$(MAKE) alerting-deploy
 	$(MAKE) logging-deploy
+
+alerting-deploy:
+	helm upgrade --install service-monitor-alerting vm/victoria-metrics-alert \
+		--version "$(ALERTING_CHART_VERSION)" \
+		-n monitoring --create-namespace \
+		-f helm/monitoring/alerting-values.yaml \
+		--wait --timeout "$(HELM_TIMEOUT)"
+
+alerting-template:
+	@helm template service-monitor-alerting vm/victoria-metrics-alert \
+		--version "$(ALERTING_CHART_VERSION)" \
+		-n monitoring -f helm/monitoring/alerting-values.yaml
+
+vmalert-port-forward:
+	kubectl -n monitoring port-forward svc/service-monitor-alerting-vmalert 8880:8880
+
+alertmanager-port-forward:
+	kubectl -n monitoring port-forward svc/service-monitor-alerting-alertmanager 9093:9093
 
 logging-deploy:
 	$(MAKE) victoria-logs-deploy
