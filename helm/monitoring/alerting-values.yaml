@@ -107,12 +107,33 @@ alertmanager:
       memory: 32Mi
     limits:
       memory: 128Mi
+  extraVolumes:
+    - name: telegram
+      secret:
+        secretName: service-monitor-telegram
+        defaultMode: 0440
+  extraVolumeMounts:
+    - name: telegram
+      mountPath: /etc/alertmanager/telegram
+      readOnly: true
   config:
     route:
-      receiver: local-ui
-      group_by: [alertname]
+      receiver: telegram
+      group_by: [service, environment, alertname]
       group_wait: 30s
       group_interval: 1m
       repeat_interval: 1h
     receivers:
-      - name: local-ui
+      - name: telegram
+        telegram_configs:
+          - bot_token_file: /etc/alertmanager/telegram/bot_token
+            chat_id_file: /etc/alertmanager/telegram/chat_id
+            send_resolved: true
+            parse_mode: ""
+            message: |-
+              {{ .Status | toUpper }} | {{ .CommonLabels.alertname }}
+              {{ range .Alerts }}
+              Уровень: {{ .Labels.severity }}
+              {{ .Annotations.summary }}
+              {{ .Annotations.description }}
+              {{ end }}

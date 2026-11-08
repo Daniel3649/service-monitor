@@ -50,3 +50,4 @@ node_modules/
 dist/
 .DS_Store
 /k8s/backend/shared/postgres-exporter-secrets.yml
+/k8s/monitoring/telegram-secrets.yml

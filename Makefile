@@ -7,7 +7,7 @@
 .PHONY: build-prober restart-prober prober-test prober-port-forward prober-logs
 .PHONY: grafana-template
 .PHONY: victoria-metrics-deploy victoria-metrics-port-forward
-.PHONY: alerting-deploy alerting-template vmalert-port-forward alertmanager-port-forward
+.PHONY: alerting-secrets alerting-deploy alerting-template vmalert-port-forward alertmanager-port-forward
 
 APP_VERSION ?= 0.0.1
 REPLICAS ?= 3
@@ -124,7 +124,17 @@ observability-deploy:
 	$(MAKE) alerting-deploy
 	$(MAKE) logging-deploy
 
-alerting-deploy:
+alerting-secrets:
+	@test -f k8s/monitoring/telegram-secrets.yml || \
+		{ printf 'Copy k8s/monitoring/telegram-secrets.example.yml to telegram-secrets.yml and fill in bot_token and chat_id\n' >&2; exit 1; }
+	@if grep -q 'REPLACE_WITH_' k8s/monitoring/telegram-secrets.yml; then \
+		printf 'Fill in bot_token and chat_id in k8s/monitoring/telegram-secrets.yml\n' >&2; exit 1; \
+	fi
+	kubectl create namespace monitoring --dry-run=client -o yaml | kubectl apply -f -
+	kubectl -n monitoring apply --server-side --field-manager=service-monitor-alerting \
+		-f k8s/monitoring/telegram-secrets.yml
+
+alerting-deploy: alerting-secrets
 	helm upgrade --install service-monitor-alerting vm/victoria-metrics-alert \
 		--version "$(ALERTING_CHART_VERSION)" \
 		-n monitoring --create-namespace \
