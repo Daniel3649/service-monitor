@@ -173,16 +173,15 @@ grafana-deploy:
 	helm upgrade --install grafana grafana-community/grafana \
 		--version "$(GRAFANA_CHART_VERSION)" \
 		-n logging --create-namespace \
+		--reset-values \
 		-f helm/grafana/values.yaml \
-		--set-file dashboards.service-monitor.business-slo.json=monitoring/service-monitor-business-slo.json \
 		--wait --timeout "$(HELM_TIMEOUT)"
 
 grafana-template:
 	helm template grafana grafana-community/grafana \
 		--version "$(GRAFANA_CHART_VERSION)" \
 		-n logging \
-		-f helm/grafana/values.yaml \
-		--set-file dashboards.service-monitor.business-slo.json=monitoring/service-monitor-business-slo.json
+		-f helm/grafana/values.yaml
 
 victoria-metrics-deploy:
 	helm upgrade --install vm vm/victoria-metrics-single \

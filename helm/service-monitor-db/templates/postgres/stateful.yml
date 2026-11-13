@@ -62,6 +62,7 @@ spec:
             - "--web.listen-address=:{{ .Values.exporter.port }}"
             - "--web.telemetry-path=/metrics"
             - "--log.format=json"
+            - "--collector.stat_checkpointer"
 
           ports:
             - name: metrics

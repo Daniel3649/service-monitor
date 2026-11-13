@@ -33,16 +33,5 @@ datasources:
           httpMethod: POST
           timeInterval: 15s
 
-dashboardProviders:
-  dashboardproviders.yaml:
-    apiVersion: 1
-    providers:
-      - name: service-monitor
-        orgId: 1
-        folder: Service Monitor
-        type: file
-        disableDeletion: false
-        allowUiUpdates: true
-        updateIntervalSeconds: 30
-        options:
-          path: /var/lib/grafana/dashboards/service-monitor
+dashboardProviders: {}
+dashboards: {}
