@@ -12,6 +12,12 @@ version = providers
     .orElse("0.0.1")
     .get()
 
+springBoot {
+    buildInfo {
+        excludes.set(setOf("time"))
+    }
+}
+
 java {
     toolchain {
         languageVersion = JavaLanguageVersion.of(23)

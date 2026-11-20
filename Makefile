@@ -1,6 +1,7 @@
 .PHONY: deploy deploy-prepare deploy-postgres deploy-app
 .PHONY: k8s-pods k8s-scale restart app-port-forward
 .PHONY: build build-app build-worker build-migrate build-frontend build-deploy
+.PHONY: build-demo-versions
 .PHONY: helm-repos traefik-deploy helm-lint helm-template
 .PHONY: observability-deploy logging-deploy victoria-logs-deploy vector-deploy grafana-deploy logging-pods
 .PHONY: victoria-logs-port-forward grafana-port-forward grafana-credentials
@@ -10,6 +11,8 @@
 .PHONY: alerting-secrets alerting-deploy alerting-template vmalert-port-forward alertmanager-port-forward
 
 APP_VERSION ?= 0.0.1
+DEMO_V1_VERSION ?= v1.0.0
+DEMO_V2_VERSION ?= v2.0.0
 REPLICAS ?= 3
 HELM_TIMEOUT ?= 10m
 APP_ENV ?= local
@@ -98,6 +101,10 @@ build: build-app build-migrate build-frontend build-prober
 
 build-app:
 	APP_VERSION="$(APP_VERSION)" bash scripts/build.sh app
+
+build-demo-versions:
+	$(MAKE) build-app APP_VERSION="$(DEMO_V1_VERSION)"
+	$(MAKE) build-app APP_VERSION="$(DEMO_V2_VERSION)"
 
 build-worker: build-app
 

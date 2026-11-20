@@ -9,6 +9,7 @@ import org.springframework.core.Ordered
 import org.springframework.core.annotation.Order
 import org.springframework.stereotype.Component
 import org.springframework.web.filter.OncePerRequestFilter
+import java.util.UUID
 
 @Component
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
@@ -21,8 +22,13 @@ class RequestMdcFilter : OncePerRequestFilter() {
     ) {
         val previousContext = MDC.getCopyOfContextMap()
         val traceId = extractTraceId(request)
+        val requestId = request.getHeaders("X-Request-Id").toList().singleOrNull()
+            ?.takeIf { REQUEST_ID.matches(it) }
+            ?: UUID.randomUUID().toString()
 
         try {
+            MDC.put("request_id", requestId)
+            response.setHeader("X-Request-Id", requestId)
             if (traceId == null) {
                 MDC.remove("trace_id")
             } else {
@@ -57,6 +63,7 @@ class RequestMdcFilter : OncePerRequestFilter() {
     }
 
     companion object {
+        private val REQUEST_ID = Regex("[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")
         private val TRACEPARENT = Regex("([0-9a-f]{2})-([0-9a-f]{32})-([0-9a-f]{16})-[0-9a-f]{2}(-.*)?")
     }
 }

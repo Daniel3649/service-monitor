@@ -31,6 +31,7 @@ import org.springframework.context.annotation.Import
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.http.MediaType
 import org.springframework.test.context.bean.override.mockito.MockitoBean
+import org.springframework.test.context.ActiveProfiles
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
@@ -45,8 +46,12 @@ import java.time.Instant
 import java.util.Optional
 import org.hibernate.exception.ConstraintViolationException as DatabaseConstraintViolationException
 
-@WebMvcTest(controllers = [MonitoredServiceApiController::class, IncidentApiController::class])
+@WebMvcTest(
+    controllers = [MonitoredServiceApiController::class, IncidentApiController::class],
+    properties = ["build.version=test-build", "pod.name=api-test-pod", "app.version=runtime-tag"]
+)
 @Import(MonitoredServiceService::class)
+@ActiveProfiles("app")
 class MonitoredServiceApiTests {
     @Autowired private lateinit var mockMvc: MockMvc
     @Autowired private lateinit var objectMapper: ObjectMapper
@@ -66,6 +71,9 @@ class MonitoredServiceApiTests {
         `when`(repository.findAllByOrderByNameAsc()).thenReturn(listOf(service()))
         mockMvc.perform(get("/api/services"))
             .andExpect(status().isOk)
+            .andExpect(header().string("X-App-Version", "test-build"))
+            .andExpect(header().string("X-Pod-Name", "api-test-pod"))
+            .andExpect(header().exists("X-Request-Id"))
             .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
             .andExpect(jsonPath("$[0].id").value(7))
             .andExpect(jsonPath("$[0].name").value("API"))
@@ -311,6 +319,9 @@ class MonitoredServiceApiTests {
         val traceId = "4bf92f3577b34da6a3ce929d0e0e4736"
         mockMvc.perform(get("/api/services").header("traceparent", "00-$traceId-00f067aa0ba902b7-01"))
             .andExpect(status().isInternalServerError)
+            .andExpect(header().string("X-App-Version", "test-build"))
+            .andExpect(header().string("X-Pod-Name", "api-test-pod"))
+            .andExpect(header().exists("X-Request-Id"))
             .andExpect(header().string("X-Trace-Id", traceId))
             .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
             .andExpect(jsonPath("$.code").value("INTERNAL_ERROR"))

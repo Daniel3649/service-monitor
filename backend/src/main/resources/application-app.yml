@@ -21,6 +21,7 @@ management:
         http.server.requests: true
     tags:
       application: ${spring.application.name}
+      version: ${build.version:unknown}
   endpoint:
     health:
       show-details: never

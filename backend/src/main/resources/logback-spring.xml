@@ -9,7 +9,7 @@
 
     <springProperty
             name="APP_VERSION"
-            source="app.version"
+            source="build.version"
             defaultValue="unknown"/>
 
     <springProperty

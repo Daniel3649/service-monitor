@@ -9,6 +9,7 @@ import org.junit.jupiter.params.provider.ValueSource
 import org.slf4j.MDC
 import org.springframework.mock.web.MockHttpServletRequest
 import org.springframework.mock.web.MockHttpServletResponse
+import java.util.UUID
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
@@ -60,7 +61,8 @@ class RequestMdcFilterTests {
         val context = mapOf(
             "http.method" to "GET",
             "url.path" to "/previous-request",
-            "trace_id" to "existing-trace"
+            "trace_id" to "existing-trace",
+            "request_id" to "previous-request-id"
         )
         MDC.setContextMap(context)
         val request = MockHttpServletRequest("POST", "/api/services").apply {
@@ -88,6 +90,47 @@ class RequestMdcFilterTests {
         }
 
         assertEquals(context, MDC.getCopyOfContextMap())
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["demo-shadow-123", "4bf92f35-77b3-4da6-a3ce-929d0e0e4736", "audience:beta.request_1"])
+    fun `incoming request ID is shared by logs and response without creating a trace ID`(requestId: String) {
+        val request = MockHttpServletRequest("GET", "/api/services").apply {
+            addHeader("X-Request-Id", requestId)
+        }
+        val response = MockHttpServletResponse()
+
+        filter.doFilter(request, response, FilterChain { _, _ ->
+            assertEquals(requestId, MDC.get("request_id"))
+            assertEquals(requestId, response.getHeader("X-Request-Id"))
+            assertNull(MDC.get("trace_id"))
+        })
+
+        assertTrue(MDC.getCopyOfContextMap().isNullOrEmpty())
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["", " ", "id with spaces", "id,another-id", "id\r\nInjected: value"])
+    fun `invalid request ID is replaced with a generated ID`(requestId: String) {
+        assertGeneratedRequestId(MockHttpServletRequest("GET", "/api/services").apply {
+            addHeader("X-Request-Id", requestId)
+        })
+    }
+
+    @Test
+    fun `missing oversized and repeated request IDs receive distinct generated IDs`() {
+        val requests = listOf(
+            MockHttpServletRequest("GET", "/api/services"),
+            MockHttpServletRequest("GET", "/api/services").apply {
+                addHeader("X-Request-Id", "a".repeat(129))
+            },
+            MockHttpServletRequest("GET", "/api/services").apply {
+                addHeader("X-Request-Id", "first")
+                addHeader("X-Request-Id", "second")
+            }
+        )
+
+        assertEquals(requests.size, requests.map(::assertGeneratedRequestId).toSet().size)
     }
 
     @ParameterizedTest
@@ -189,6 +232,18 @@ class RequestMdcFilterTests {
         assertEquals(traceId, response.getHeader("X-Trace-Id"))
         assertTrue(MDC.getCopyOfContextMap().isNullOrEmpty())
         return traceId
+    }
+
+    private fun assertGeneratedRequestId(request: MockHttpServletRequest): String {
+        val response = MockHttpServletResponse()
+        filter.doFilter(request, response, FilterChain { _, _ ->
+            assertEquals(response.getHeader("X-Request-Id"), MDC.get("request_id"))
+        })
+
+        val requestId = assertNotNull(response.getHeader("X-Request-Id"))
+        assertEquals(requestId, UUID.fromString(requestId).toString())
+        assertTrue(MDC.getCopyOfContextMap().isNullOrEmpty())
+        return requestId
     }
 
     companion object {

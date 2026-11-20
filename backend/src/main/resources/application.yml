@@ -1,4 +1,7 @@
 spring:
+  config:
+    import: "optional:classpath:META-INF/build-info.properties"
+
   datasource:
     url: ${DB_URL}
     username: ${DB_USERNAME}
