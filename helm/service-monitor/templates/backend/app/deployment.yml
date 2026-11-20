@@ -26,6 +26,11 @@ spec:
           ports:
             - containerPort: 8080
 
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sleep", "5"]
+
           envFrom:
             - configMapRef:
                 name: app-config
@@ -65,6 +70,14 @@ spec:
           readinessProbe:
             httpGet:
               path: /actuator/health/readiness
+              port: 8080
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
               port: 8080
             periodSeconds: 10
             timeoutSeconds: 5

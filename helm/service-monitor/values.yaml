@@ -9,7 +9,7 @@ images:
 imagePullPolicy: IfNotPresent
 
 replicas:
-  app: 1
+  app: 2
   worker: 1
   frontend: 1
 
