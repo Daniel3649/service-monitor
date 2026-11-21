@@ -2,7 +2,7 @@
 .PHONY: k8s-pods k8s-scale restart app-port-forward
 .PHONY: build build-app build-worker build-migrate build-frontend build-deploy
 .PHONY: build-demo-versions
-.PHONY: helm-repos traefik-deploy helm-lint helm-template
+.PHONY: helm-repos envoy-gateway-deploy gateway-wait gateway-status helm-lint helm-template
 .PHONY: observability-deploy logging-deploy victoria-logs-deploy vector-deploy grafana-deploy logging-pods
 .PHONY: victoria-logs-port-forward grafana-port-forward grafana-credentials
 .PHONY: build-prober restart-prober prober-test prober-port-forward prober-logs
@@ -18,6 +18,8 @@ HELM_TIMEOUT ?= 10m
 APP_ENV ?= local
 GRAFANA_CHART_VERSION ?= 14.2.0
 ALERTING_CHART_VERSION ?= 0.52.1
+ENVOY_GATEWAY_CHART_VERSION ?= v1.10.0
+VECTOR_CHART_VERSION ?= 0.61.0
 
 build-deploy:
 	$(MAKE) build
@@ -48,20 +50,40 @@ deploy-app:
 		--set-string imageTag="$(APP_VERSION)" \
 		--set-string environment="$(APP_ENV)" \
 		--wait --timeout "$(HELM_TIMEOUT)"
+	$(MAKE) gateway-wait
 
 helm-repos:
-	helm repo add traefik https://traefik.github.io/charts
 	helm repo add vm https://victoriametrics.github.io/helm-charts/
 	helm repo add vector https://helm.vector.dev
 	helm repo add grafana-community https://grafana-community.github.io/helm-charts
 	helm repo update
 
-traefik-deploy:
-	helm upgrade --install traefik traefik/traefik \
-		--version 41.7.1 \
-		-n kube-system \
-		-f helm/traefik/values.yaml \
+envoy-gateway-deploy:
+	helm upgrade --install eg oci://docker.io/envoyproxy/gateway-helm \
+		--version "$(ENVOY_GATEWAY_CHART_VERSION)" \
+		-n envoy-gateway-system --create-namespace \
+		-f helm/envoy-gateway/values.yaml \
 		--wait --timeout "$(HELM_TIMEOUT)"
+
+gateway-wait:
+	kubectl -n service-monitor wait gateway/service-monitor \
+		--for=condition=Programmed --timeout="$(HELM_TIMEOUT)"
+	kubectl -n envoy-gateway-system rollout status deployment/service-monitor-gateway \
+		--timeout="$(HELM_TIMEOUT)"
+	kubectl -n service-monitor wait httproute/service-monitor-api httproute/service-monitor-frontend \
+		--for=jsonpath='{.status.parents[0].conditions[?(@.type=="Accepted")].status}'=True \
+		--timeout="$(HELM_TIMEOUT)"
+	kubectl -n service-monitor wait httproute/service-monitor-api httproute/service-monitor-frontend \
+		--for=jsonpath='{.status.parents[0].conditions[?(@.type=="ResolvedRefs")].status}'=True \
+		--timeout="$(HELM_TIMEOUT)"
+	kubectl -n service-monitor wait clienttrafficpolicy/service-monitor envoyextensionpolicy/service-monitor-trace \
+		--for=jsonpath='{.status.ancestors[0].conditions[?(@.type=="Accepted")].status}'=True \
+		--timeout="$(HELM_TIMEOUT)"
+
+gateway-status:
+	kubectl get gatewayclass/service-monitor-envoy
+	kubectl -n service-monitor get gateway,httproute,clienttrafficpolicy,envoyextensionpolicy
+	kubectl -n envoy-gateway-system get pods,svc
 
 helm-lint:
 	helm lint ./helm/service-monitor-db ./helm/service-monitor
@@ -95,7 +117,7 @@ restart-prober:
 	fi
 
 app-port-forward:
-	kubectl -n kube-system port-forward svc/traefik 8080:80
+	kubectl -n envoy-gateway-system port-forward svc/service-monitor-gateway 8080:80
 
 build: build-app build-migrate build-frontend build-prober
 
@@ -172,6 +194,7 @@ victoria-logs-deploy:
 
 vector-deploy:
 	helm upgrade --install vector vector/vector \
+		--version "$(VECTOR_CHART_VERSION)" \
 		-n logging \
 		-f helm/logging/vector-values.yaml \
 		--wait --timeout "$(HELM_TIMEOUT)"

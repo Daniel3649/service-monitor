@@ -18,6 +18,7 @@ import org.springframework.mock.web.MockHttpServletRequest
 import org.springframework.mock.web.MockHttpServletResponse
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
@@ -69,6 +70,8 @@ class ApiRequestLoggingFilterTests {
         assertEquals("GET", event.mdcPropertyMap["http.method"])
         assertEquals("/api/services", event.mdcPropertyMap["url.path"])
         assertEquals(response.getHeader("X-Request-Id"), event.mdcPropertyMap["request_id"])
+        val traceId = assertNotNull(response.getHeader("X-Trace-Id"))
+        assertEquals(traceId, event.mdcPropertyMap["trace_id"])
         val fields = event.keyValuePairs.associate { it.key to it.value }
         assertEquals("http_request_completed", fields["event"])
         assertEquals(status, fields["http.status_code"])

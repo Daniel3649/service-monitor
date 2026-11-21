@@ -21,7 +21,7 @@ class RequestMdcFilter : OncePerRequestFilter() {
         filterChain: FilterChain
     ) {
         val previousContext = MDC.getCopyOfContextMap()
-        val traceId = extractTraceId(request)
+        val traceId = extractTraceId(request) ?: UUID.randomUUID().toString().replace("-", "")
         val requestId = request.getHeaders("X-Request-Id").toList().singleOrNull()
             ?.takeIf { REQUEST_ID.matches(it) }
             ?: UUID.randomUUID().toString()
@@ -29,12 +29,8 @@ class RequestMdcFilter : OncePerRequestFilter() {
         try {
             MDC.put("request_id", requestId)
             response.setHeader("X-Request-Id", requestId)
-            if (traceId == null) {
-                MDC.remove("trace_id")
-            } else {
-                MDC.put("trace_id", traceId)
-                response.setHeader("X-Trace-Id", traceId)
-            }
+            MDC.put("trace_id", traceId)
+            response.setHeader("X-Trace-Id", traceId)
             MDC.put("http.method", request.method)
             MDC.put("url.path", request.requestURI)
             filterChain.doFilter(request, response)

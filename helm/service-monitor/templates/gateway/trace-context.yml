@@ -1,0 +1,65 @@
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: EnvoyExtensionPolicy
+metadata:
+  name: service-monitor-trace
+  namespace: {{ .Release.Namespace }}
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: service-monitor
+  lua:
+    - type: Inline
+      inline: |
+        local function trace_context(value)
+          if not value or value:find(",", 1, true) then return nil end
+          value = value:match("^[ \t]*(.-)[ \t]*$")
+          local version, trace_id, parent_id, extra = value:match(
+            "^([0-9a-f][0-9a-f])%-([0-9a-f]+)%-([0-9a-f]+)%-[0-9a-f][0-9a-f](.*)$")
+          if not version or version == "ff" then return nil end
+          if #trace_id ~= 32 or #parent_id ~= 16 then return nil end
+          if trace_id:match("^0+$") or parent_id:match("^0+$") then return nil end
+          if version == "00" and extra ~= "" then return nil end
+          if extra ~= "" and extra:sub(1, 1) ~= "-" then return nil end
+          return trace_id, value
+        end
+
+        local function uuid_hex(value)
+          if not value then return nil end
+          local hex = value:gsub("-", ""):lower()
+          if #hex ~= 32 or not hex:match("^[0-9a-f]+$") or hex:match("^0+$") then
+            return nil
+          end
+          return hex
+        end
+
+        function envoy_on_request(handle)
+          local headers = handle:headers()
+          local trace_seed = headers:get("x-service-monitor-trace-seed")
+          local span_seed = headers:get("x-service-monitor-span-seed")
+          headers:remove("x-service-monitor-trace-seed")
+          headers:remove("x-service-monitor-span-seed")
+
+          local trace_id, traceparent
+          if headers:getNumValues("traceparent") == 1 then
+            trace_id, traceparent = trace_context(headers:get("traceparent"))
+          end
+          if not trace_id then
+            trace_id = uuid_hex(trace_seed)
+            local span_id = uuid_hex(span_seed)
+            if not trace_id or not span_id then
+              handle:logErr("Trace context UUID seeds are unavailable")
+              return
+            end
+            traceparent = "00-" .. trace_id .. "-" .. span_id:sub(1, 16) .. "-00"
+          end
+          headers:replace("traceparent", traceparent)
+          handle:streamInfo():dynamicMetadata():set("service-monitor.trace", "trace_id", trace_id)
+        end
+
+        function envoy_on_response(handle)
+          local context = handle:streamInfo():dynamicMetadata():get("service-monitor.trace")
+          if context and context.trace_id then
+            handle:headers():replace("x-trace-id", context.trace_id)
+          end
+        end

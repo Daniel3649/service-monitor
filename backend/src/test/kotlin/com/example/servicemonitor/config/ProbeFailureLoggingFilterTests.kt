@@ -20,7 +20,6 @@ import java.io.IOException
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
-import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
@@ -108,7 +107,7 @@ class ProbeFailureLoggingFilterTests {
     }
 
     @Test
-    fun `direct probe exceptions are logged without generating a trace ID`() {
+    fun `direct probe exceptions are logged with a generated trace ID`() {
         val request = MockHttpServletRequest("GET", "/actuator/health/readiness")
         val response = MockHttpServletResponse()
 
@@ -119,8 +118,9 @@ class ProbeFailureLoggingFilterTests {
         val event = appender.list.single()
         assertEquals(Level.ERROR, event.level)
         assertNotNull(event.throwableProxy)
-        assertNull(event.mdcPropertyMap["trace_id"])
-        assertNull(response.getHeader("X-Trace-Id"))
+        val traceId = assertNotNull(event.mdcPropertyMap["trace_id"])
+        assertTrue(traceId.matches(Regex("[0-9a-f]{32}")))
+        assertEquals(traceId, response.getHeader("X-Trace-Id"))
     }
 
     @Test

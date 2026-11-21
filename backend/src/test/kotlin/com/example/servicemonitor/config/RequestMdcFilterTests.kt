@@ -13,7 +13,7 @@ import java.util.UUID
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
-import kotlin.test.assertNull
+import kotlin.test.assertNotEquals
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
@@ -94,7 +94,7 @@ class RequestMdcFilterTests {
 
     @ParameterizedTest
     @ValueSource(strings = ["demo-shadow-123", "4bf92f35-77b3-4da6-a3ce-929d0e0e4736", "audience:beta.request_1"])
-    fun `incoming request ID is shared by logs and response without creating a trace ID`(requestId: String) {
+    fun `incoming request ID is preserved while a trace ID is generated`(requestId: String) {
         val request = MockHttpServletRequest("GET", "/api/services").apply {
             addHeader("X-Request-Id", requestId)
         }
@@ -103,7 +103,8 @@ class RequestMdcFilterTests {
         filter.doFilter(request, response, FilterChain { _, _ ->
             assertEquals(requestId, MDC.get("request_id"))
             assertEquals(requestId, response.getHeader("X-Request-Id"))
-            assertNull(MDC.get("trace_id"))
+            val traceId = assertNotNull(MDC.get("trace_id"))
+            assertEquals(traceId, response.getHeader("X-Trace-Id"))
         })
 
         assertTrue(MDC.getCopyOfContextMap().isNullOrEmpty())
@@ -162,13 +163,13 @@ class RequestMdcFilterTests {
         "$TRACEPARENT,$TRACEPARENT",
         "00$INCOMING_TRACE_ID-$PARENT_ID-01"
     ])
-    fun `invalid traceparent does not create a trace ID`(traceparent: String) {
+    fun `invalid traceparent is replaced with a generated trace ID`(traceparent: String) {
         val request = MockHttpServletRequest("GET", "/api/services").apply {
             addHeader("traceparent", traceparent)
             addHeader("X-Trace-Id", FALLBACK_TRACE_ID)
         }
 
-        assertNull(traceIdFor(request))
+        assertGeneratedTraceId(request)
     }
 
     @ParameterizedTest
@@ -177,24 +178,24 @@ class RequestMdcFilterTests {
         "", " ", "invalid", "00000000000000000000000000000000",
         "4bf92f3577b34da6a3ce929d0e0e473", "4bf92f35-77b3-4da6-a3ce-929d0e0e4736"
     ])
-    fun `custom trace ID alone does not create tracing context`(traceId: String) {
+    fun `custom trace ID header is ignored and a fresh trace ID is generated`(traceId: String) {
         val request = MockHttpServletRequest("GET", "/api/services").apply {
             addHeader("X-Trace-Id", traceId)
         }
 
-        assertNull(traceIdFor(request))
+        assertNotEquals(traceId, assertGeneratedTraceId(request))
     }
 
     @ParameterizedTest
     @ValueSource(strings = ["traceparent", "X-Trace-Id"])
-    fun `multiple trace header values are ignored`(header: String) {
+    fun `multiple trace header values are ignored and a trace ID is generated`(header: String) {
         val value = if (header == "traceparent") TRACEPARENT else INCOMING_TRACE_ID
         val request = MockHttpServletRequest("GET", "/api/services").apply {
             addHeader(header, value)
             addHeader(header, value)
         }
 
-        assertNull(traceIdFor(request))
+        assertGeneratedTraceId(request)
     }
 
     @Test
@@ -204,21 +205,25 @@ class RequestMdcFilterTests {
         }
 
         assertEquals(INCOMING_TRACE_ID, traceIdFor(tracedRequest))
-        assertNull(traceIdFor(MockHttpServletRequest("GET", "/api/services")))
+        val first = assertGeneratedTraceId(MockHttpServletRequest("GET", "/api/services"))
+        val second = assertGeneratedTraceId(MockHttpServletRequest("GET", "/api/services"))
+        assertNotEquals(first, second)
     }
 
     @Test
-    fun `request without traceparent clears stale trace ID while preserving outer context`() {
+    fun `request without traceparent replaces stale trace ID while preserving outer context`() {
         val context = mapOf("trace_id" to INCOMING_TRACE_ID, "other_field" to "existing-value")
         MDC.setContextMap(context)
         val response = MockHttpServletResponse()
 
         filter.doFilter(MockHttpServletRequest("GET", "/api/services"), response, FilterChain { _, _ ->
-            assertNull(MDC.get("trace_id"))
+            val traceId = assertNotNull(MDC.get("trace_id"))
+            assertNotEquals(INCOMING_TRACE_ID, traceId)
+            assertEquals(traceId, response.getHeader("X-Trace-Id"))
             assertEquals("existing-value", MDC.get("other_field"))
         })
 
-        assertNull(response.getHeader("X-Trace-Id"))
+        assertNotNull(response.getHeader("X-Trace-Id"))
         assertEquals(context, MDC.getCopyOfContextMap())
     }
 
@@ -244,6 +249,15 @@ class RequestMdcFilterTests {
         assertEquals(requestId, UUID.fromString(requestId).toString())
         assertTrue(MDC.getCopyOfContextMap().isNullOrEmpty())
         return requestId
+    }
+
+    private fun assertGeneratedTraceId(request: MockHttpServletRequest): String {
+        val traceId = assertNotNull(traceIdFor(request))
+        assertTrue(traceId.matches(Regex("[0-9a-f]{32}")))
+        assertTrue(traceId.any { it != '0' })
+        assertNotEquals(INCOMING_TRACE_ID, traceId)
+        assertNotEquals(FALLBACK_TRACE_ID, traceId)
+        return traceId
     }
 
     companion object {

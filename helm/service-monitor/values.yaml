@@ -21,7 +21,7 @@ demo:
 
 prober:
   enabled: true
-  apiBaseUrl: "http://traefik.kube-system.svc.cluster.local"
+  apiBaseUrl: "http://service-monitor-gateway.envoy-gateway-system.svc.cluster.local"
   port: 9500
   requestTimeoutMs: 2000
   crudTimeoutMs: 5000
@@ -37,8 +37,8 @@ database:
   configMapName: database-config
   existingSecret: database-secrets
 
-ingress:
-  className: traefik
+gateway:
+  className: service-monitor-envoy
 
 migrations:
   changelogFile: db/changelog/db.changelog-master.yml

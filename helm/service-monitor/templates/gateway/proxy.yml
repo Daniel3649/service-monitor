@@ -1,0 +1,46 @@
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: EnvoyProxy
+metadata:
+  name: service-monitor
+  namespace: {{ .Release.Namespace }}
+spec:
+  provider:
+    type: Kubernetes
+    kubernetes:
+      envoyService:
+        name: service-monitor-gateway
+        type: ClusterIP
+      envoyDeployment:
+        name: service-monitor-gateway
+        replicas: 1
+        container:
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+  telemetry:
+    accessLog:
+      settings:
+        - format:
+            type: JSON
+            json:
+              timestamp: "%START_TIME%"
+              service.name: service-monitor-envoy
+              message: "%REQ(:METHOD)% %PATH(NQ)%"
+              http.method: "%REQ(:METHOD)%"
+              url.path: "%PATH(NQ)%"
+              http.status_code: "%RESPONSE_CODE%"
+              duration_ms: "%DURATION%"
+              request_id: "%REQ(X-REQUEST-ID)%"
+              trace_id: "%DYNAMIC_METADATA(service-monitor.trace:trace_id)%"
+              upstream.version: "%RESP(X-APP-VERSION)%"
+              upstream.pod.name: "%RESP(X-POD-NAME)%"
+              upstream_host: "%UPSTREAM_HOST%"
+              upstream_cluster: "%UPSTREAM_CLUSTER%"
+              response_flags: "%RESPONSE_FLAGS%"
+          sinks:
+            - type: File
+              file:
+                path: /dev/stdout
