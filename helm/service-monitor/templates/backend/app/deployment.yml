@@ -1,3 +1,4 @@
+{{- $appImageTag := default .Values.imageTag .Values.app.imageTag -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -5,6 +6,9 @@ metadata:
   namespace: {{ .Release.Namespace }}
 spec:
   replicas: {{ .Values.replicas.app }}
+  minReadySeconds: {{ .Values.app.minReadySeconds }}
+  strategy:
+    {{- toYaml .Values.app.strategy | nindent 4 }}
   selector:
     matchLabels:
       app: app
@@ -20,7 +24,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: app
-          image: "{{ .Values.images.backend }}:{{ .Values.imageTag }}"
+          image: "{{ .Values.images.backend }}:{{ $appImageTag }}"
           imagePullPolicy: {{ .Values.imagePullPolicy }}
 
           ports:
@@ -49,7 +53,7 @@ spec:
               value: "jdbc:postgresql://$(DB_HOST):$(DB_PORT)/$(DB_NAME)"
 
             - name: APP_VERSION
-              value: {{ .Values.imageTag | quote }}
+              value: {{ $appImageTag | quote }}
 
             - name: POD_NAME
               valueFrom:

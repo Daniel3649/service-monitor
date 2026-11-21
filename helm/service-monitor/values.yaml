@@ -13,6 +13,15 @@ replicas:
   worker: 1
   frontend: 1
 
+app:
+  imageTag: ""
+  minReadySeconds: 0
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 25%
+      maxUnavailable: 25%
+
 demo:
   enabled: false
   crudFailures: false

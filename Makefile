@@ -2,6 +2,7 @@
 .PHONY: k8s-pods k8s-scale restart app-port-forward
 .PHONY: build build-app build-worker build-migrate build-frontend build-deploy
 .PHONY: build-demo-versions
+.PHONY: rolling-start rolling-update
 .PHONY: helm-repos envoy-gateway-deploy gateway-wait gateway-status helm-lint helm-template
 .PHONY: observability-deploy logging-deploy victoria-logs-deploy vector-deploy grafana-deploy logging-pods
 .PHONY: victoria-logs-port-forward grafana-port-forward grafana-credentials
@@ -11,6 +12,8 @@
 .PHONY: alerting-secrets alerting-deploy alerting-template vmalert-port-forward alertmanager-port-forward
 
 APP_VERSION ?= 0.0.1
+APP_IMAGE_TAG ?= $(APP_VERSION)
+APP_VALUES ?= ./helm/service-monitor/values.yaml
 DEMO_V1_VERSION ?= v1.0.0
 DEMO_V2_VERSION ?= v2.0.0
 REPLICAS ?= 3
@@ -47,7 +50,9 @@ deploy-postgres:
 deploy-app:
 	helm upgrade --install service-monitor ./helm/service-monitor \
 		-n service-monitor \
+		-f "$(APP_VALUES)" \
 		--set-string imageTag="$(APP_VERSION)" \
+		--set-string app.imageTag="$(APP_IMAGE_TAG)" \
 		--set-string environment="$(APP_ENV)" \
 		--wait --timeout "$(HELM_TIMEOUT)"
 	$(MAKE) gateway-wait
@@ -87,11 +92,14 @@ gateway-status:
 
 helm-lint:
 	helm lint ./helm/service-monitor-db ./helm/service-monitor
+	helm lint ./helm/service-monitor -f ./helm/strategies/rolling/values.yaml
 
 helm-template:
 	helm template service-monitor-db ./helm/service-monitor-db -n service-monitor
 	helm template service-monitor ./helm/service-monitor -n service-monitor \
+		-f "$(APP_VALUES)" \
 		--set-string imageTag="$(APP_VERSION)" \
+		--set-string app.imageTag="$(APP_IMAGE_TAG)" \
 		--set-string environment="$(APP_ENV)"
 
 k8s-pods:
@@ -127,6 +135,12 @@ build-app:
 build-demo-versions:
 	$(MAKE) build-app APP_VERSION="$(DEMO_V1_VERSION)"
 	$(MAKE) build-app APP_VERSION="$(DEMO_V2_VERSION)"
+
+rolling-start:
+	$(MAKE) deploy-app APP_VALUES=./helm/strategies/rolling/values.yaml APP_IMAGE_TAG="$(DEMO_V1_VERSION)"
+
+rolling-update:
+	$(MAKE) deploy-app APP_VALUES=./helm/strategies/rolling/values.yaml APP_IMAGE_TAG="$(DEMO_V2_VERSION)"
 
 build-worker: build-app
 
