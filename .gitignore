@@ -43,6 +43,7 @@ out/
 .env.*
 
 /.local/
+/logs/
 
 /k8s/backend/shared/database-secrets.yml
 
