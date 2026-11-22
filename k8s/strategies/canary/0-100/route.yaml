@@ -16,6 +16,6 @@ spec:
         - name: app-service
           port: 8080
           weight: 0
-        - name: app-green-service
+        - name: app-v2-service
           port: 8080
           weight: 100

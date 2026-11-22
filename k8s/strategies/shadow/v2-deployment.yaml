@@ -1,7 +1,7 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: app-green-deployment
+  name: app-v2-deployment
   namespace: service-monitor
 spec:
   replicas: 2
@@ -13,11 +13,11 @@ spec:
       maxUnavailable: 0
   selector:
     matchLabels:
-      app: app-green
+      app: app-v2
   template:
     metadata:
       labels:
-        app: app-green
+        app: app-v2
       annotations:
         prometheus.io/scrape: "true"
         prometheus.io/port: "8080"

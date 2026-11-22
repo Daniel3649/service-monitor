@@ -17,7 +17,7 @@ spec:
               type: Exact
               value: beta
       backendRefs:
-        - name: app-green-service
+        - name: app-v2-service
           port: 8080
     - matches:
         - path:

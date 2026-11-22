@@ -21,7 +21,7 @@ customConfig:
       type: kubernetes_logs
       self_node_name: "${VECTOR_SELF_NODE_NAME}"
       extra_namespace_label_selector: "kubernetes.io/metadata.name=service-monitor"
-      extra_label_selector: "app in (app,app-green,worker,frontend)"
+      extra_label_selector: "app in (app,app-v2,worker,frontend)"
       max_line_bytes: 262144
 
     envoy_logs:
