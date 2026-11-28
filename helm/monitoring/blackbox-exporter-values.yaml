@@ -1,0 +1,22 @@
+fullnameOverride: blackbox-exporter
+
+config:
+  modules:
+    service_monitor_api:
+      prober: http
+      timeout: 2s
+      http:
+        preferred_ip_protocol: ip4
+        valid_status_codes: [200]
+        follow_redirects: false
+        fail_if_header_not_matches:
+          - header: Content-Type
+            regexp: '(?i)^application/json\s*(;|$)'
+        fail_if_body_json_not_matches_cel: 'type(body) == list'
+
+resources:
+  requests:
+    cpu: 10m
+    memory: 32Mi
+  limits:
+    memory: 64Mi

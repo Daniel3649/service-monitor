@@ -7,7 +7,7 @@
 .PHONY: victoria-logs-port-forward grafana-port-forward grafana-credentials
 .PHONY: build-prober restart-prober prober-test prober-port-forward prober-logs
 .PHONY: grafana-template
-.PHONY: victoria-metrics-deploy victoria-metrics-port-forward
+.PHONY: blackbox-deploy victoria-metrics-deploy victoria-metrics-port-forward
 .PHONY: alerting-secrets alerting-deploy alerting-template vmalert-port-forward alertmanager-port-forward
 
 APP_VERSION ?= 0.0.1
@@ -20,6 +20,7 @@ GRAFANA_CHART_VERSION ?= 14.2.0
 ALERTING_CHART_VERSION ?= 0.52.1
 ENVOY_GATEWAY_CHART_VERSION ?= v1.10.0
 VECTOR_CHART_VERSION ?= 0.61.0
+BLACKBOX_CHART_VERSION ?= 12.0.0
 
 build-deploy:
 	$(MAKE) build
@@ -54,6 +55,7 @@ deploy-app:
 
 helm-repos:
 	helm repo add vm https://victoriametrics.github.io/helm-charts/
+	helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
 	helm repo add vector https://helm.vector.dev
 	helm repo add grafana-community https://grafana-community.github.io/helm-charts
 	helm repo update
@@ -213,7 +215,14 @@ grafana-template:
 		-n logging \
 		-f helm/grafana/values.yaml
 
-victoria-metrics-deploy:
+blackbox-deploy:
+	helm upgrade --install blackbox-exporter prometheus-community/prometheus-blackbox-exporter \
+		--version "$(BLACKBOX_CHART_VERSION)" \
+		-n monitoring --create-namespace \
+		-f helm/monitoring/blackbox-exporter-values.yaml \
+		--wait --timeout "$(HELM_TIMEOUT)"
+
+victoria-metrics-deploy: blackbox-deploy
 	helm upgrade --install vm vm/victoria-metrics-single \
       --version 0.49.0 \
       --namespace monitoring \

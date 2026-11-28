@@ -17,6 +17,24 @@ server:
 
   scrape:
     extraScrapeConfigs:
+      - job_name: service-monitor-blackbox
+        scrape_interval: 15s
+        scrape_timeout: 5s
+        metrics_path: /probe
+        params:
+          module: [service_monitor_api]
+        static_configs:
+          - targets:
+              - http://service-monitor-gateway.envoy-gateway-system.svc.cluster.local/api/services
+              - http://service-monitor-gateway.envoy-gateway-system.svc.cluster.local/api/incidents
+        relabel_configs:
+          - source_labels: [__address__]
+            target_label: __param_target
+          - source_labels: [__param_target]
+            target_label: instance
+          - target_label: __address__
+            replacement: blackbox-exporter.monitoring.svc.cluster.local:9115
+
       - job_name: service-monitor-pods
         scrape_interval: 15s
         scrape_timeout: 5s
